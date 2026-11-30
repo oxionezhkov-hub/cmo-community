@@ -11,9 +11,14 @@ export function calculateRoi(values) {
   const addedContribution = isGrowth
     ? (targetClients - values.currentClients) * values.marginPerClient
     : 0;
-  const cashEffect = cashSaved + addedContribution;
-  const monthlyEffect = cashEffect + hoursSaved * hourRate;
   const leadsNeeded = isGrowth && !isLessonFunnel ? Math.ceil(targetClients * 100 / values.conversion) : null;
+  const advertisingCost = values.leadCost === undefined ? null : leadsNeeded * values.leadCost;
+  const cashEffectBeforeAds = cashSaved + addedContribution;
+  const cashEffect = cashEffectBeforeAds - (advertisingCost ?? 0);
+  const monthlyEffect = cashEffect + hoursSaved * hourRate;
+  const breakEvenLeadCost = advertisingCost !== null && leadsNeeded > 0 && cashEffectBeforeAds >= 0
+    ? cashEffectBeforeAds / leadsNeeded
+    : null;
   const rows = Array.from({ length: values.months + 1 }, (_, month) => ({
     month,
     economic: monthlyEffect * month - investment,
@@ -29,6 +34,8 @@ export function calculateRoi(values) {
     lessonsCompleted,
     targetClients,
     leadsNeeded,
+    advertisingCost,
+    breakEvenLeadCost,
     investment,
     hoursSaved,
     cashSaved,
@@ -226,6 +233,12 @@ function mount(form) {
       byId("roi-leads").textContent = decimal.format(model.leadsNeeded);
       if (values.managers !== undefined) {
         byId("roi-leads-manager").textContent = decimal.format(Math.ceil(model.leadsNeeded / values.managers));
+      }
+      if (model.advertisingCost !== null) {
+        byId("roi-ad-budget").textContent = currency.format(model.advertisingCost);
+        byId("roi-break-even-cpl").textContent = model.breakEvenLeadCost === null
+          ? "—"
+          : currency.format(Math.floor(model.breakEvenLeadCost));
       }
     } else {
       byId("roi-hours").textContent = `${decimal.format(model.hoursSaved)} ч`;
