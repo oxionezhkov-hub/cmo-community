@@ -241,7 +241,7 @@ export async function modHandleAdminTrust(msg, env) {
 }
 
 // ─── Вход в чат ──────────────────────────────────────────────────────────────
-async function markNewcomer(env, chatId, user, clubKey) {
+async function markNewcomer(env, chatId, user, clubKey, threadId) {
   if (!user || user.is_bot) return;
   const club = MOD_CLUBS[clubKey];
   if (await env.KV.get(`mod:ok:${clubKey}:${user.id}`)) return; // анкета уже есть — пишет свободно
@@ -252,15 +252,16 @@ async function markNewcomer(env, chatId, user, clubKey) {
   // При автоприёме заявки вход уже записан в журнал как «заявка принята»
   if (!already) await modLog(env, { type: 'join', club: clubKey, user });
   // Приветствие прямо в чате — видит только новичок
-  await welcomeInChat(env, chatId, user, clubKey);
+  await welcomeInChat(env, chatId, user, clubKey, threadId);
   // Копия в личку — если не писали только что (например, при автоприёме заявки)
   await sendInviteDm(env, user.id, clubKey, false);
 }
 
 // Эфемерное сообщение в группе: видит только receiver. Бот должен быть админом чата.
-async function sendEphemeral(env, chatId, userId, text, clubKey) {
+async function sendEphemeral(env, chatId, userId, text, clubKey, threadId) {
   const res = await tg(env, 'sendMessage', {
     chat_id: chatId, text: `${text}\n\n<a href="${startLink(clubKey)}">📝 Заполнить анкету</a>`, parse_mode: 'HTML', disable_web_page_preview: true,
+    ...(threadId != null ? { message_thread_id: threadId } : {}),
     ephemeral_message_parameters: { receiver_user_id: userId },
     reply_markup: { inline_keyboard: [[{ text: '📝 Заполнить анкету', url: startLink(clubKey) }]] }
   });
@@ -319,14 +320,14 @@ export async function modHandleJoinRequest(update, env) {
 
 // Приветствие в чате, видимое только новичку. Один раз на вход (после автоприёма заявки
 // следом приходит ещё и событие о вступлении — второй раз не показываем).
-async function welcomeInChat(env, chatId, user, clubKey) {
+async function welcomeInChat(env, chatId, user, clubKey, threadId) {
   const flag = `mod:welcomed:${normChatId(chatId)}:${user.id}`;
   if (await env.KV.get(flag)) return;
   await env.KV.put(flag, '1', { expirationTtl: 3600 });
   const club = MOD_CLUBS[clubKey];
   await sendEphemeral(env, chatId, user.id,
     `👋 Добро пожаловать в <b>${esc(club.title)}</b>!\n\nЧитать чат можно уже сейчас. Чтобы писать, заполни короткую анкету — это пара минут 👇`,
-    clubKey);
+    clubKey, threadId);
 }
 
 // ─── Сообщения в чате ────────────────────────────────────────────────────────
@@ -338,7 +339,7 @@ export async function modHandleGroupMessage(msg, env, ctx) {
 
   // Вход через сервисное сообщение — помечаем новичков
   if (Array.isArray(msg.new_chat_members) || msg.left_chat_member) {
-    for (const u of msg.new_chat_members || []) await markNewcomer(env, msg.chat.id, u, clubKey);
+    for (const u of msg.new_chat_members || []) await markNewcomer(env, msg.chat.id, u, clubKey, msg.message_thread_id);
     // Служебные «X вступил(а) / покинул(а) группу» удаляем — они засоряют чат и дают уведомления всем
     await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id });
     return true;
@@ -369,17 +370,18 @@ export async function modHandleGroupMessage(msg, env, ctx) {
   await modLog(env, { type: 'msg_deleted', club: clubKey, user: from, detail: snippet });
 
   // Напоминание прямо в чате, видимое только этому человеку
-  const ephKey = `mod:eph:${normChatId(msg.chat.id)}:${from.id}`;
+  const topicSuffix = msg.message_thread_id != null ? `:${msg.message_thread_id}` : '';
+  const ephKey = `mod:eph:${normChatId(msg.chat.id)}:${from.id}${topicSuffix}`;
   const recent = await env.KV.get(ephKey); // '1' — показали, '0' — не прошло
   let shown = recent === '1';
   if (!recent) {
     shown = await sendEphemeral(env, msg.chat.id, from.id,
-      `Сообщение не отправлено: чтобы писать в <b>${esc(club.title)}</b>, сначала заполни короткую анкету 👇`, clubKey);
+      `Сообщение не отправлено: чтобы писать в <b>${esc(club.title)}</b>, сначала заполни короткую анкету 👇`, clubKey, msg.message_thread_id);
     await env.KV.put(ephKey, shown ? '1' : '0', { expirationTtl: EPHEMERAL_THROTTLE_SEC });
   }
   const dmSent = await sendInviteDm(env, from.id, clubKey, false);
   // Запасной вариант, если эфемерные сообщения не прошли и в личку написать нельзя
-  if (!shown && !dmSent) await groupNotice(env, msg.chat.id, from, clubKey, ctx);
+  if (!shown && !dmSent) await groupNotice(env, msg.chat.id, from, clubKey, ctx, msg.message_thread_id);
   return true;
 }
 
@@ -402,12 +404,14 @@ async function sendInviteDm(env, userId, clubKey, force, joinRequest = false) {
 }
 
 // Подсказка в чате, если в личку написать нельзя. Висит 15 секунд и удаляется.
-async function groupNotice(env, chatId, from, clubKey, ctx) {
-  const throttleKey = `mod:gn:${normChatId(chatId)}:${from.id}`;
+async function groupNotice(env, chatId, from, clubKey, ctx, threadId) {
+  const topicSuffix = threadId != null ? `:${threadId}` : '';
+  const throttleKey = `mod:gn:${normChatId(chatId)}:${from.id}${topicSuffix}`;
   if (await env.KV.get(throttleKey)) return;
   await env.KV.put(throttleKey, '1', { expirationTtl: GROUP_NOTICE_THROTTLE_SEC });
   const res = await tg(env, 'sendMessage', {
     chat_id: chatId, parse_mode: 'HTML', disable_notification: true,
+    ...(threadId != null ? { message_thread_id: threadId } : {}),
     text: `<a href="tg://user?id=${from.id}">${esc(fullName(from))}</a>, чтобы писать в чат, заполни короткую анкету у бота:\n<a href="${startLink(clubKey)}">📝 Заполнить анкету</a>`,
     reply_markup: { inline_keyboard: [[{ text: '📝 Заполнить анкету', url: startLink(clubKey) }]] }
   });
