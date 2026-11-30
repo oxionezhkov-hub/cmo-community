@@ -9,6 +9,7 @@ import anastasiaRoadmap from "./public/anastasia-tkacheva.html";
 import radislavRoadmap from "./public/radislav-maryukhin.html";
 import azatRoadmap from "./public/azat-idrisov.html";
 import nikitaRoadmap from "./public/nikita-morgos.html";
+import dmitryRoadmap from "./public/dmitry-gubkin.html";
 import karinaRoadmap from "./public/karina-ololenko.html";
 import mikhailRoadmap from "./public/mikhail-sportpsy174.html";
 import groupOffer from "./public/gruppa.html";
@@ -27,6 +28,7 @@ import anastasiaPhoto from "./public/anastasia-tkacheva.webp";
 import radislavPhoto from "./public/radislav-maryukhin.webp";
 import azatPhoto from "./public/azat-idrisov.webp";
 import nikitaPhoto from "./public/nikita-morgos.webp";
+import dmitryPhoto from "./public/dmitry-gubkin.webp";
 import karinaPhoto from "./public/karina-ololenko.webp";
 import fontStylesheet from "./public/fonts/fonts.css";
 import golosLicense from "./public/fonts/golos-text-OFL.txt";
@@ -58,6 +60,7 @@ const assets = new Map([
   ["/radislav-maryukhin", [radislavRoadmap, html]],
   ["/azat-idrisov", [azatRoadmap, html]],
   ["/nikita-morgos", [nikitaRoadmap, html]],
+  ["/dmitry-gubkin", [dmitryRoadmap, html]],
   ["/karina-ololenko", [karinaRoadmap, html]],
   ["/mikhail-sportpsy174", [mikhailRoadmap, html]],
   ["/gruppa", [groupOffer, html]],
@@ -76,6 +79,7 @@ const assets = new Map([
   ["/radislav-maryukhin.webp", [radislavPhoto, "image/webp"]],
   ["/azat-idrisov.webp", [azatPhoto, "image/webp"]],
   ["/nikita-morgos.webp", [nikitaPhoto, "image/webp"]],
+  ["/dmitry-gubkin.webp", [dmitryPhoto, "image/webp"]],
   ["/karina-ololenko.webp", [karinaPhoto, "image/webp"]],
   ["/fonts/fonts.css", [fontStylesheet, css]],
   ["/fonts/golos-text-OFL.txt", [golosLicense, text]],
