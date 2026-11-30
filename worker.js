@@ -18,15 +18,15 @@ const ADMIN_PATH = "/admin";
 // Ссылка одна и та же для всех нетворков — при смене даты меняем этот конфиг,
 // старые заявки остаются в KV под своим eventId и не мешают новому раунду регистрации.
 const NETWORKING_EVENT = {
-  id: 'networking-2026-11-11',
+  id: 'networking-2026-12-02',
   startParam: 'networking0902',
   title: 'Онлайн-нетворкинг CMO',
-  dateLabel: '11 ноября, 13:00 (по МСК)',
-  // 11.11.2026 13:00 МСК = 10:00 UTC, длительность 1,5 часа
-  startAtUTC: Date.UTC(2026, 10, 11, 10, 0, 0),
+  dateLabel: 'Среда, 2 декабря, 13:00 МСК',
+  // 02.12.2026 13:00 МСК = 10:00 UTC, длительность 1,5 часа
+  startAtUTC: Date.UTC(2026, 11, 2, 10, 0, 0),
   durationMin: 90,
-  zoomUrl: 'https://us06web.zoom.us/j/88054241205?pwd=5VabSVDzMrggmUkilivjWXYhmn7Fac.1',
-  intro: '👑 *Онлайн-нетворкинг CMO — 11 ноября, 13:00*\n\nЕсли хочется расширить круг общения, познакомиться с предпринимателями, фаундерами и специалистами из IT/AI-среды — присоединяйтесь к нам.\n\nЭто встреча для тех, кто хочет выйти из привычного круга, рассказать о себе, своих задачах и найти новые контакты.\n\n*Что будет на встрече:*\n— новые знакомства с участниками из разных сфер, проектов и городов\n— возможность рассказать о себе, своём деле и текущих задачах\n— пространство, где можно не только познакомиться, но и увидеть точки пересечения уже в процессе общения\n\nОнлайн-нетворкинг CMO — это хороший способ оказаться среди людей, которые тоже создают, запускают, развивают и ищут новые возможности.\n\n🗓 11 ноября (среда), 13:00 (по МСК)\nМодерируемый формат: 40 секунд на самопрезентацию, дальше — штурм по запросам, если есть. Длительность 1–1,5 часа.\n\nЧтобы попасть — ответь на несколько коротких вопросов для знакомства (займёт пару минут). Ссылку на Zoom пришлём ближе к мероприятию.',
+  zoomUrl: 'https://us06web.zoom.us/j/84558282298?pwd=kdLfNWD6Gb4aaCfHzuCyohSMVenihx.1',
+  intro: '👑 *Онлайн-нетворкинг CMO — 2 декабря, 13:00*\n\nЕсли хочется расширить круг общения, познакомиться с предпринимателями, фаундерами и специалистами из IT/AI-среды — присоединяйтесь к нам.\n\nЭто встреча для тех, кто хочет выйти из привычного круга, рассказать о себе, своих задачах и найти новые контакты.\n\n*Что будет на встрече:*\n— новые знакомства с участниками из разных сфер, проектов и городов\n— возможность рассказать о себе, своём деле и текущих задачах\n— пространство, где можно не только познакомиться, но и увидеть точки пересечения уже в процессе общения\n\nОнлайн-нетворкинг CMO — это хороший способ оказаться среди людей, которые тоже создают, запускают, развивают и ищут новые возможности.\n\n🗓 2 декабря (среда), 13:00 (по МСК)\nМодерируемый формат: 40 секунд на самопрезентацию, дальше — штурм по запросам, если есть. Длительность 1–1,5 часа.\n\nЧтобы попасть — ответь на несколько коротких вопросов для знакомства (займёт пару минут). Ссылку на Zoom и кнопки календаря пришлём после регистрации.',
   questions: [
     'Имя, фамилия',
     'Кто ты и чем занимаешься?\nРоль, сфера, компания — в 2-3 предложениях.\nСайт или соцсеть — приложи ссылкой если есть.',
@@ -133,6 +133,7 @@ function networkingIcs() {
 
 function networkingCalButtons() {
   return [
+    ...(NETWORKING_EVENT.zoomUrl ? [[{ text: '🔗 Войти в Zoom', url: NETWORKING_EVENT.zoomUrl }]] : []),
     [{ text: '📅 Google Календарь', url: networkingGcalUrl() }],
     [{ text: '🍏 Apple Календарь', url: `${WORKER_URL}/networking.ics` }]
   ];
@@ -755,6 +756,8 @@ if (data.startsWith('approve_')) {
     await env.KV.put(`coffee:user:${tgId}`, JSON.stringify(profile));
     await tgSend(env, tgId, '✅ Ты снова в подборе! В следующий понедельник получишь нового партнёра ☕');
   }
+} else if (data === 'networking_confirm') {
+  await handleNetworkingConfirm(cq, env);
 } else if (data === 'networking_edit') {
   await handleNetworkingEdit(cq, env);
 }
@@ -943,107 +946,110 @@ async function notifyAdmin(env, text) {
 }
 
 // ─── NETWORKING: регистрация по спец-ссылке /start networking0902 ─────
-async function handleNetworkingStart(msg, env) {
-  const chatId = msg.chat.id;
-  const userId = msg.from.id;
-  const name = msg.from.first_name || 'участник';
-  const username = msg.from.username || '';
-  const eventId = NETWORKING_EVENT.id;
-  const regKey = `networking:reg:${eventId}:${userId}`;
+// Последняя заполненная анкета из предыдущих встреч. Незавершённые не переносим.
+async function networkingPreviousRegistration(env, userId) {
+  const keys = [];
+  let cursor;
+  do {
+    const page = await env.KV.list({ prefix: 'networking:registrants:', ...(cursor ? { cursor } : {}) });
+    keys.push(...page.keys.map(k => k.name));
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  const events = keys.map(k => k.slice('networking:registrants:'.length))
+    .filter(id => /^networking-\d{4}-\d{2}-\d{2}$/.test(id) && id < NETWORKING_EVENT.id)
+    .sort().reverse();
+  for (const id of events) {
+    const reg = await env.KV.get(`networking:reg:${id}:${userId}`, 'json');
+    if (reg?.answeredAt && Array.isArray(reg.answers) && reg.answers.length === NETWORKING_EVENT.questions.length && reg.answers.every(a => a && a.answer)) return reg;
+  }
+  return null;
+}
 
+async function networkingAddRegistrant(env, userId) {
+  const key = `networking:registrants:${NETWORKING_EVENT.id}`;
+  const registrants = await env.KV.get(key, 'json') || [];
+  if (!registrants.includes(userId)) {
+    registrants.push(userId);
+    await env.KV.put(key, JSON.stringify(registrants));
+  }
+}
+
+async function networkingComplete(env, chatId, userId, reg, updated) {
+  reg.answeredAt = Date.now();
+  delete reg.previousEventId;
+  await env.KV.put(`networking:reg:${NETWORKING_EVENT.id}:${userId}`, JSON.stringify(reg));
+  await networkingAddRegistrant(env, userId);
+  await env.KV.delete(`networking:state:${userId}`);
+  await logEvent(env, updated ? 'networking_edited' : 'networking_answered', userId, { eventId: NETWORKING_EVENT.id });
+  await tgSend(env, chatId, `✅ Ты зарегистрирован(а) на нетворк!\n\n📅 ${NETWORKING_EVENT.dateLabel}\n⏱ 1–1,5 часа, модерируемый формат${networkingZoomLine('\n\n')}`, networkingCalKeyboard());
+  await networkingSendToSheet(env, reg, updated);
+  await notifyAdmin(env, `✅ *Анкета ${updated ? 'обновлена' : 'подтверждена'}* — ${NETWORKING_EVENT.title} (${NETWORKING_EVENT.dateLabel})\n\n${reg.name} (@${reg.username || '—'}), TG ID: ${userId}\n\n${networkingFormatAnswers(reg)}`);
+}
+
+async function handleNetworkingStart(msg, env) {
+  const chatId = msg.chat.id, userId = msg.from.id, eventId = NETWORKING_EVENT.id;
+  const regKey = `networking:reg:${eventId}:${userId}`;
   let reg = await env.KV.get(regKey, 'json');
   await logEvent(env, 'networking_start', userId, { eventId });
-
-  if (reg && reg.answeredAt) {
-    // Уже зарегистрирован и прошёл анкету — сообщаем об этом и даём скорректировать ответы
-    const keyboard = { inline_keyboard: [[{ text: '✏️ Скорректировать анкету', callback_data: 'networking_edit' }]] };
-    await tgSend(env, chatId, `Ты уже зарегистрирован(а) на нетворк 🤝\n\n📅 ${NETWORKING_EVENT.dateLabel}\n${networkingZoomLine('\n')}\n\nТвои ответы:\n\n${networkingFormatAnswers(reg)}`, { inline_keyboard: [[{ text: '✏️ Скорректировать анкету', callback_data: 'networking_edit' }], ...networkingCalButtons()] });
+  if (reg?.answeredAt) {
+    await env.KV.delete(`networking:state:${userId}`);
+    await tgSend(env, chatId, `Ты уже зарегистрирован(а) на нетворк 🤝\n\n📅 ${NETWORKING_EVENT.dateLabel}${networkingZoomLine('\n\n')}\n\nТвои ответы:\n\n${networkingFormatAnswers(reg)}`, { inline_keyboard: [[{ text: '✏️ Редактировать анкету', callback_data: 'networking_edit' }], ...networkingCalButtons()] });
     return;
   }
-
   if (!reg) {
-    reg = {
-      eventId,
-      tgId: userId,
-      name,
-      lastName: msg.from.last_name || '',
-      username,
-      startedAt: Date.now(),
-      answeredAt: null,
-      answers: []
-    };
+    const previous = await networkingPreviousRegistration(env, userId);
+    reg = { eventId, tgId: userId, name: msg.from.first_name || 'участник', lastName: msg.from.last_name || '', username: msg.from.username || '', startedAt: Date.now(), answeredAt: null, answers: previous ? previous.answers : [], ...(previous ? { previousEventId: previous.eventId } : {}) };
     await env.KV.put(regKey, JSON.stringify(reg));
-
-    const registrants = await env.KV.get(`networking:registrants:${eventId}`, 'json') || [];
-    if (!registrants.includes(userId)) {
-      registrants.push(userId);
-      await env.KV.put(`networking:registrants:${eventId}`, JSON.stringify(registrants));
-    }
-
   }
-
-  // Запускаем анкету заново (даже если начинал раньше и не закончил)
-  await env.KV.put(`networking:state:${userId}`, JSON.stringify({ eventId, step: 0 }));
+  if (reg.previousEventId) {
+    await env.KV.delete(`networking:state:${userId}`);
+    await tgSend(env, chatId, `Привет! Вот твоя анкета с прошлого нетворка. Подтверди её или измени ответы, чтобы зарегистрироваться на встречу ${NETWORKING_EVENT.dateLabel}.\n\n${networkingFormatAnswers(reg)}`, { inline_keyboard: [[{ text: '✅ Подтвердить анкету', callback_data: 'networking_confirm' }], [{ text: '✏️ Редактировать анкету', callback_data: 'networking_edit' }]] });
+    return;
+  }
+  await env.KV.put(`networking:state:${userId}`, JSON.stringify({ eventId, step: 0, answers: [] }));
   await tgSend(env, chatId, NETWORKING_EVENT.intro);
   await tgSend(env, chatId, `*Вопрос 1 из ${NETWORKING_EVENT.questions.length}:*\n${NETWORKING_EVENT.questions[0]}`);
 }
 
-async function handleNetworkingEdit(cq, env) {
-  const chatId = cq.message.chat.id;
+async function handleNetworkingConfirm(cq, env) {
   const userId = cq.from.id;
-  const eventId = NETWORKING_EVENT.id;
-  const regKey = `networking:reg:${eventId}:${userId}`;
-  const reg = await env.KV.get(regKey, 'json');
-  if (!reg) {
-    await tgSend(env, chatId, 'Анкета не найдена — похоже, регистрация ещё не начата. Перейди по ссылке регистрации ещё раз.');
+  const reg = await env.KV.get(`networking:reg:${NETWORKING_EVENT.id}:${userId}`, 'json');
+  if (!reg || (!reg.previousEventId && !reg.answeredAt)) {
+    await tgSend(env, cq.message.chat.id, 'Анкета не найдена. Перейди по ссылке регистрации ещё раз.');
     return;
   }
-  await env.KV.put(`networking:state:${userId}`, JSON.stringify({ eventId, step: 0, editing: true }));
-  await tgSend(env, chatId, `Давай обновим анкету на нетворк 🤝\n\n*Вопрос 1 из ${NETWORKING_EVENT.questions.length}:*\n${NETWORKING_EVENT.questions[0]}`);
+  if (reg.answeredAt) {
+    await tgSend(env, cq.message.chat.id, `Ты уже зарегистрирован(а) ✅\n\n📅 ${NETWORKING_EVENT.dateLabel}${networkingZoomLine('\n\n')}`, networkingCalKeyboard());
+    return;
+  }
+  await networkingComplete(env, cq.message.chat.id, userId, reg, false);
+}
+
+async function handleNetworkingEdit(cq, env) {
+  const userId = cq.from.id;
+  const reg = await env.KV.get(`networking:reg:${NETWORKING_EVENT.id}:${userId}`, 'json');
+  if (!reg) {
+    await tgSend(env, cq.message.chat.id, 'Анкета не найдена — перейди по ссылке регистрации ещё раз.');
+    return;
+  }
+  await env.KV.put(`networking:state:${userId}`, JSON.stringify({ eventId: NETWORKING_EVENT.id, step: 0, editing: true, answers: [] }));
+  await tgSend(env, cq.message.chat.id, `Давай обновим анкету на нетворк 🤝\n\n*Вопрос 1 из ${NETWORKING_EVENT.questions.length}:*\n${NETWORKING_EVENT.questions[0]}`);
 }
 
 async function handleNetworkingAnswer(msg, env, state) {
-  const chatId = msg.chat.id;
-  const userId = msg.from.id;
-  const text = (msg.text || '').trim();
-  const eventId = state.eventId;
-  const questions = NETWORKING_EVENT.questions;
-  const step = state.step || 0;
-
-  const regKey = `networking:reg:${eventId}:${userId}`;
-  const reg = await env.KV.get(regKey, 'json');
-  if (!reg) {
-    await env.KV.delete(`networking:state:${userId}`);
-    return;
-  }
-
-  reg.answers = reg.answers || [];
-  reg.answers[step] = { question: questions[step], answer: text };
-  await env.KV.put(regKey, JSON.stringify(reg));
-
+  const userId = msg.from.id, eventId = state.eventId, step = state.step || 0;
+  const reg = await env.KV.get(`networking:reg:${eventId}:${userId}`, 'json');
+  if (!reg) { await env.KV.delete(`networking:state:${userId}`); return; }
+  const answers = state.answers || [];
+  answers[step] = { question: NETWORKING_EVENT.questions[step], answer: (msg.text || '').trim() };
   const nextStep = step + 1;
-  if (nextStep < questions.length) {
-    await env.KV.put(`networking:state:${userId}`, JSON.stringify({ eventId, step: nextStep, editing: state.editing || false }));
-    await tgSend(env, chatId, `*Вопрос ${nextStep + 1} из ${questions.length}:*\n${questions[nextStep]}`);
+  if (nextStep < NETWORKING_EVENT.questions.length) {
+    await env.KV.put(`networking:state:${userId}`, JSON.stringify({ eventId, step: nextStep, editing: !!state.editing, answers }));
+    await tgSend(env, msg.chat.id, `*Вопрос ${nextStep + 1} из ${NETWORKING_EVENT.questions.length}:*\n${NETWORKING_EVENT.questions[nextStep]}`);
     return;
   }
-
-  // Анкета завершена (или скорректирована)
-  const wasEditing = !!(reg.answeredAt && state.editing);
-  reg.answeredAt = Date.now();
-  await env.KV.put(regKey, JSON.stringify(reg));
-  await env.KV.delete(`networking:state:${userId}`);
-  await logEvent(env, wasEditing ? 'networking_edited' : 'networking_answered', userId, { eventId });
-
-  if (wasEditing) {
-    await tgSend(env, chatId, `Готово, ответы обновлены ✅\n\n📅 ${NETWORKING_EVENT.dateLabel}${networkingZoomLine('\n')}`, networkingCalKeyboard());
-  } else {
-    await tgSend(env, chatId, `Спасибо! Ты зарегистрирован(а) на нетворк 🤝\n\n📅 ${NETWORKING_EVENT.dateLabel}\n⏱ 1–1,5 часа, модерируемый формат\n${networkingZoomLine('\n')}`, networkingCalKeyboard());
-  }
-
-  await networkingSendToSheet(env, reg, wasEditing);
-  const qaText = networkingFormatAnswers(reg);
-  await notifyAdmin(env, `${wasEditing ? '✏️ *Анкета обновлена*' : '✅ *Анкета заполнена*'} — ${NETWORKING_EVENT.title} (${NETWORKING_EVENT.dateLabel})\n\n${reg.name} (@${reg.username || '—'}), TG ID: ${userId}\n\n${qaText}`);
+  reg.answers = answers;
+  await networkingComplete(env, msg.chat.id, userId, reg, !!state.editing);
 }
 
 // Рассылка зум-ссылки всем зарегистрированным (даже не ответившим на анкету)
