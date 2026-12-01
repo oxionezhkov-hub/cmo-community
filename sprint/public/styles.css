@@ -272,6 +272,26 @@ h3 { font-size: 1.125rem; line-height: 1.3; font-weight: 600; }
   color: var(--muted);
 }
 
+.roadmap-detailed-plan {
+  display: grid;
+  gap: .75rem;
+  border: 0;
+  background: transparent;
+}
+
+.roadmap-detailed-plan > li {
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  padding: clamp(1.125rem, 2.5vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--card);
+}
+
+.roadmap-detailed-plan h3 { margin-block-start: .25rem; }
+
+.roadmap-detailed-plan .roadmap-list { max-width: 90ch; }
+
 @media (max-width: 42rem) {
   .offer-section { grid-template-columns: minmax(0, 1fr); }
 }
