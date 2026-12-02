@@ -70,6 +70,12 @@ export const MOD_CLUBS = {
     chatIds: ['4474439000'],
     about: 'В закрытом канале выходят обучающие материалы, видео и статьи. Здесь можно получить обратную связь по привлечению аудитории и развитию бизнеса в GEO / AISEO / AEO.',
     questions: SEO_QUESTIONS
+  },
+  b2b: {
+    title: 'B2B Club',
+    chatIds: ['6015404820'],
+    about: 'Клуб для тех, кто развивает бизнес на B2B-рынке.',
+    questions: FORM_QUESTIONS
   }
 };
 
