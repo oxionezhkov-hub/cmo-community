@@ -10,6 +10,7 @@ import radislavRoadmap from "./public/radislav-maryukhin.html";
 import azatRoadmap from "./public/azat-idrisov.html";
 import nikitaRoadmap from "./public/nikita-morgos.html";
 import dmitryRoadmap from "./public/dmitry-gubkin.html";
+import evgenyRoadmap from "./public/evgeny-ivanov.html";
 import andreyRoadmap from "./public/andrey-chernyshev.html";
 import karinaRoadmap from "./public/karina-ololenko.html";
 import mikhailRoadmap from "./public/mikhail-sportpsy174.html";
@@ -30,6 +31,7 @@ import radislavPhoto from "./public/radislav-maryukhin.webp";
 import azatPhoto from "./public/azat-idrisov.webp";
 import nikitaPhoto from "./public/nikita-morgos.webp";
 import dmitryPhoto from "./public/dmitry-gubkin.webp";
+import evgenyPhoto from "./public/evgeny-ivanov.webp";
 import andreyPhoto from "./public/andrey-chernyshev.webp";
 import karinaPhoto from "./public/karina-ololenko.webp";
 import fontStylesheet from "./public/fonts/fonts.css";
@@ -63,6 +65,7 @@ const assets = new Map([
   ["/azat-idrisov", [azatRoadmap, html]],
   ["/nikita-morgos", [nikitaRoadmap, html]],
   ["/dmitry-gubkin", [dmitryRoadmap, html]],
+  ["/evgeny-ivanov", [evgenyRoadmap, html]],
   ["/andrey-chernyshev", [andreyRoadmap, html]],
   ["/karina-ololenko", [karinaRoadmap, html]],
   ["/mikhail-sportpsy174", [mikhailRoadmap, html]],
@@ -83,6 +86,7 @@ const assets = new Map([
   ["/azat-idrisov.webp", [azatPhoto, "image/webp"]],
   ["/nikita-morgos.webp", [nikitaPhoto, "image/webp"]],
   ["/dmitry-gubkin.webp", [dmitryPhoto, "image/webp"]],
+  ["/evgeny-ivanov.webp", [evgenyPhoto, "image/webp"]],
   ["/andrey-chernyshev.webp", [andreyPhoto, "image/webp"]],
   ["/karina-ololenko.webp", [karinaPhoto, "image/webp"]],
   ["/fonts/fonts.css", [fontStylesheet, css]],
