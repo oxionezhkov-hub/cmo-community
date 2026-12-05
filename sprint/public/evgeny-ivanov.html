@@ -7,6 +7,8 @@
   <meta name="description" content="Дорожная карта Евгения Иванова. Продажи сервиса авансовых отчётов, установки в Битрикс24 и подготовка пилота «Твоего Бизнеса».">
   <title>Евгений Иванов · CMO Спринт</title>
   <link rel="stylesheet" href="styles.css?v=roadmap-stacked">
+  <link rel="stylesheet" href="/sprint-roi.css?v=3">
+  <script type="module" src="/sprint-roi.mjs?v=7"></script>
   <link rel="icon" href="/favicon.ico" sizes="any">
 </head>
 <body>
@@ -92,6 +94,87 @@
         <li>Для Битрикс24 — измерение воронки, результат одной правки и следующий шаг для роста установок и продаж.</li>
         <li>Для «Твоего Бизнеса» — демонстрация одной операции, проверка ролей и прав, черновик страницы и условия первого пилота.</li>
       </ul>
+    </section>
+
+    <section class="section roi" aria-labelledby="roi-title">
+      <header class="roi-header">
+        <h2 id="roi-title">Окупаемость спринта</h2>
+        <p>На примере сервиса авансовых отчётов. Подставь свои данные, чтобы узнать, сколько целевых заявок нужно для плана продаж и когда окупятся вложения. Стартовые значения — оптимистичный пример.</p>
+      </header>
+
+      <div class="roi-layout">
+        <form id="roi-form" class="roi-form">
+          <fieldset>
+            <legend>Вложения на старте</legend>
+            <div class="roi-inputs">
+              <label><span>Стоимость спринта,&nbsp;₽</span><input type="number" name="fee" min="0" max="100000000" value="250000" required></label>
+              <label><span>Прочее на запуск,&nbsp;₽</span><input type="number" name="setupExtra" min="0" max="100000000" value="20000" required></label>
+              <label><span>Горизонт расчёта,&nbsp;мес.</span><input type="number" name="months" min="1" max="24" value="12" required></label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Заявки и продажи за месяц</legend>
+            <p class="roi-field-note">Конверсия — доля оплат среди целевых заявок. Остаток с продажи — то, что остаётся после переменных затрат на подключение и обслуживание клиента.</p>
+            <div class="roi-inputs">
+              <label><span>Продаж сейчас</span><input type="number" name="currentClients" min="0" max="100000" value="2" required></label>
+              <label><span>Цель по продажам</span><input type="number" name="targetClients" min="0" max="100000" value="10" required></label>
+              <label><span>Конверсия в оплату,&nbsp;%</span><input type="number" name="conversion" min="0.01" max="100" step="any" value="20" required></label>
+              <label><span>Остаток с продажи,&nbsp;₽</span><input type="number" name="marginPerClient" min="0" max="100000000" value="12000" required></label>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Операционные расходы</legend>
+            <p class="roi-field-note" id="roi-operating-note">Продвижение, сервисы и постоянные расходы команды за месяц.</p>
+            <div class="roi-inputs">
+              <label><span>Расходы до,&nbsp;₽</span><input type="number" name="operatingBefore" min="0" max="100000000" value="5000" aria-describedby="roi-operating-note" required></label>
+              <label><span>Расходы после,&nbsp;₽</span><input type="number" name="operatingAfter" min="0" max="100000000" value="35000" aria-describedby="roi-operating-note" required></label>
+            </div>
+          </fieldset>
+          <button class="roi-reset" type="reset">Сбросить к примеру</button>
+        </form>
+
+        <p id="roi-error" class="roi-error" role="status" hidden>Проверь поля. Конверсия должна быть больше нуля и до 100%, горизонт — от 1 до 24 месяцев.</p>
+        <div id="roi-results" class="roi-results">
+          <dl class="roi-kpis">
+            <div><dt>Срок окупаемости</dt><dd id="roi-payback">—</dd></div>
+            <div><dt>Целевых заявок в месяц</dt><dd id="roi-leads">—</dd></div>
+            <div><dt id="roi-total-label">Итог за период</dt><dd id="roi-total">—</dd></div>
+          </dl>
+
+          <div class="roi-chart-box">
+            <h3 id="roi-chart-title">Накопленный эффект</h3>
+            <div class="roi-plot">
+              <canvas id="roi-chart" role="img" tabindex="0" aria-labelledby="roi-chart-title" aria-describedby="roi-chart-help"></canvas>
+              <span id="roi-chart-help" class="roi-visually-hidden">Стрелки влево и вправо переключают месяц. Ниже есть таблица со всеми значениями.</span>
+              <div id="roi-point" class="roi-tooltip" role="status" hidden>
+                <strong id="roi-point-month"></strong>
+                <span class="roi-tooltip-row roi-tooltip-economic"><span>Итог</span><b id="roi-point-economic"></b></span>
+              </div>
+            </div>
+          </div>
+
+          <dl class="roi-breakdown">
+            <div><dt>Вложения на старте</dt><dd id="roi-investment">—</dd></div>
+            <div><dt>Эффект в месяц</dt><dd id="roi-monthly">—</dd></div>
+            <div><dt>Рентабельность за период</dt><dd id="roi-return">—</dd></div>
+          </dl>
+
+          <details class="roi-table">
+            <summary>Расчёт по месяцам</summary>
+            <div class="roi-table-scroll">
+              <table>
+                <thead><tr><th scope="col">Месяц</th><th scope="col">Итог, ₽</th></tr></thead>
+                <tbody id="roi-months"></tbody>
+              </table>
+            </div>
+          </details>
+
+          <p class="roi-note">Расчёт сравнивает план с текущими продажами и расходами. График предполагает, что план выполняется каждый месяц.</p>
+        </div>
+      </div>
+      <noscript><p class="roi-note">Включи JavaScript, чтобы пересчитать финмодель.</p></noscript>
     </section>
   </main>
 </body>
