@@ -1,0 +1,13 @@
+{
+  "ai-assistant/dist/worker-assets.js": "e5209c92548e3b917a258c5de3236ba7c04a3da0bb6f90bb359f97612307d828",
+  "ai-notify/dist/worker-assets.js": "b5f860e88e8b7f7241b66336081395746c4f4246d3b31beb9a3762f332be41c5",
+  "board/dist/worker-assets.js": "3478ec64cc72d88598a0fa46ff2fb6a7f9595b35724ef5da41d1ddd2a0ce9800",
+  "crm/api.js": "c63f1ddc0c39c84a39a7b9f77d36bde4488ad8128f73be9fd95dedfc116ebb21",
+  "crm/dist/worker-assets.js": "da1d9ed8bb225b96bc8cfc9870402cd7b1ef4dcdaaffdee191811edf41c47eb9",
+  "dashboard/dist/worker-assets.js": "140a4a782e0caa53f773501dfb41220c1a1d8d58dc5bd1d3f46d0029bb8e951f",
+  "moderation/log-page.js": "ecd2d5d8d6d06f49c1a56934c34c5811b10dc7961df0e9d20e3ff651f26ad9ca",
+  "moderation/moderation.js": "54d9258b0c5fa7e5db8b7c4e1d833303d0506492da0d954e53725a33ca5cf4a7",
+  "moderation/modlog.js": "6a5e6e47e52d48c8351833c9469eb1dc5f08506385afc5aaf70c3c6ce8a598de",
+  "plan/dist/worker-assets.js": "cae0d31a43459c1d4e371bf0e79bf1aad2d8a40376d2970f20714d99f0ad1a44",
+  "worker.js": "ef5d0608660cc80dd3f0a634ef92a70a67dc34357917a499082a5e1e77d71608"
+}

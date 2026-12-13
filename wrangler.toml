@@ -1,6 +1,24 @@
 name = "cmo-razbory"
-main = "worker.js"
 compatibility_date = "2024-01-01"
+main = ".wrangler/yadro-release/worker.js"
+base_dir = ".wrangler/yadro-release"
+no_bundle = true
+find_additional_modules = true
+keep_vars = true
+account_id = "db4d58ea02f7b78479cf98f3a55f0dd4"
+
+[build]
+command = "node yadro/release.mjs"
+
+[[rules]]
+type = "ESModule"
+globs = ["**/*.js", "**/*.mjs"]
+fallthrough = true
+
+[[rules]]
+type = "Text"
+globs = ["**/*.html", "**/*.txt"]
+fallthrough = false
 
 [[kv_namespaces]]
 binding = "KV"
@@ -12,9 +30,31 @@ id = "1d4173c9a3d54841a6a1b5bc4ee44729"
 binding = "INBOX"
 service = "tasktracker"
 
+[[kv_namespaces]]
+binding = "AI_SPRINT_MEDIA"
+id = "5c2849801d4b45c2b65d7fe4a0be77c3"
+
+[exports.AiSprintState]
+type = "durable-object"
+storage = "sqlite"
+
+[[durable_objects.bindings]]
+name = "AI_SPRINT_STATE"
+class_name = "AiSprintState"
+
+[[d1_databases]]
+binding = "YADRO_REVIEW_DB"
+database_name = "cmo-yadro-owner-preview"
+database_id = "6a616783-e937-4284-add2-2090c4e0b742"
+migrations_dir = "yadro/migrations"
+migrations_table = "yadro_d1_migrations"
+
+[ai]
+binding = "YADRO_REVIEW_AI"
+
 [triggers]
 # 9:00 UTC = 12:00 МСК, каждый час пн и пт (scheduled() сам проверяет час === 9)
-crons = ["0 9 * * 1,5", "*/5 * * * *"]  # */5 — напоминания о нетворке (остальные задачи по дням/часам внутри scheduled())
+crons = ["0 9 * * 1,5", "*/5 * * * *", "* * * * *"]  # */5 — напоминания о нетворке (остальные задачи по дням/часам внутри scheduled())
 
 # Required secrets (set via `wrangler secret put <NAME>`, never committed here):
 #   BOT_TOKEN               - Telegram bot token

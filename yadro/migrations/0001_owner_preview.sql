@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS owner_state (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS owner_cards (message_id INTEGER PRIMARY KEY, step TEXT, event TEXT, title TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS owner_comments (update_id INTEGER PRIMARY KEY, step TEXT, event TEXT, title TEXT, note TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP);
