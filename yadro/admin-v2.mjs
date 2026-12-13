@@ -1,3 +1,4 @@
+import {listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
 import { browserAdminAuthenticated, browserAdminAuthRoute, browserAdminWriteAllowed } from './admin-login.mjs';
 
 // Server-only adapter for the CRM tab. The public HTML shell contains no account data.
@@ -144,6 +145,20 @@ async function eventsAPI(request, db) {
   await db.prepare('INSERT INTO crm_events(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').bind(event.id,JSON.stringify(event)).run();
   return json({event});
 }
+async function registrationsAPI(request,env,url) {
+  const event=url.searchParams.get('event');
+  if(!EVENT_ID.test(event||''))fail(400,'Некорректная встреча.');
+  if(request.method==='GET'){
+    const people=await listPublicRegistrants(env,event);
+    return json({people});
+  }
+  if(request.method!=='POST')fail(405,'Метод не поддерживается.');
+  const body=await bodyJSON(request,2048);
+  if(!['attended','missed'].includes(body.status))fail(422,'Выбери отметку посещения.');
+  const result=await setPublicAttendance(env,personID(body.id),event,body.status);
+  if(!result.ok)fail(409,'Отметку не удалось изменить. Обнови список и проверь время встречи.');
+  return json({status:result.status});
+}
 async function usersAPI(request,db){
   if(request.method==='GET'){
     const {results}=await db.prepare('SELECT '+columns+' FROM crm_people ORDER BY last_active DESC,id').all();
@@ -282,6 +297,7 @@ export async function adminPage(request,env,html) {
     const db=env.YADRO_REVIEW_DB;
     if(!db)fail(503,'Хранилище CRM недоступно.');
     switch(url.pathname.slice(API.length)){
+      case 'registrations':return await registrationsAPI(request,env,url);
       case 'events':return await eventsAPI(request,db);
       case 'users':return await usersAPI(request,db);
       case 'paid':return await paidAPI(request,db);

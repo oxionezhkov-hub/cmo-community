@@ -2,7 +2,7 @@
   "name": "cmo-community-worker",
   "private": true,
   "scripts": {
-    "test:yadro": "node --test yadro/admin-login.test.mjs yadro/owner-preview/reminders.test.mjs yadro/owner-preview/funnel.test.mjs yadro/release.test.mjs",
+    "test:yadro": "node --test yadro/*.test.mjs yadro/owner-preview/*.test.mjs",
     "build:yadro": "node yadro/release.mjs",
     "check:worker": "wrangler deploy --dry-run",
     "migrate:yadro": "wrangler d1 migrations apply YADRO_REVIEW_DB --remote"

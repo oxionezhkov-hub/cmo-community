@@ -1,6 +1,6 @@
 # CMO Ядро
 
-The production Worker is `cmo-razbory`. The current funnel runs in the owner's private Telegram chat. The event, CRM and dialog administration page is `/yadro-admin`. Browser access requires approval by the Telegram owner. The cabinet button opens the established `/app`.
+The production Worker is `cmo-razbory`. Public registration starts in a private bot conversation through `https://t.me/cmo_razbory_bot?start=yadro_events` (the next three meetings) or `https://t.me/cmo_razbory_bot?start=yadro_event_<id>` (one meeting). Copy either link under **Встречи**. Owner previews continue to use `yadro_test`. The event, CRM and dialog administration page is `/yadro-admin`. Browser access requires approval by the Telegram owner. The cabinet button opens the established `/app`.
 
 ## Verify and release
 
@@ -21,11 +21,11 @@ npm run migrate:yadro
 npx wrangler deploy
 ```
 
-The Worker retains its existing KV, AI, D1, Durable Object and service bindings. Telegram and payment secrets stay in Cloudflare. The minute trigger delivers owner-test reminders alongside the established production schedules. The preset simulations do not enqueue messages for other people.
+The Worker retains its existing KV, AI, D1, Durable Object and service bindings. Telegram and payment secrets stay in Cloudflare. The minute trigger delivers reminders for active public registrations and the owner test alongside the established schedules. After a meeting, the owner can mark attendance or a no-show under **Встречи → Записи**. The preset simulations do not enqueue messages for other people.
 
 ## Why the build reads the active Worker
 
-The historical root `worker.js` in Git predates the deployed AI Sprint and moderation changes. Publishing that entry point alone would replace those changes. The Wrangler build reads the exact active version by its Cloudflare UUID, retains its modules and rebuilds the six files maintained here. It adds the authenticated browser-login hook immediately before CRM message journaling if the deployed baseline still lacks that hook. It preserves the pre-existing owner screen module for compatibility.
+The historical root `worker.js` in Git predates the deployed AI Sprint and moderation changes. Publishing that entry point alone would replace those changes. The Wrangler build reads the exact active version by its Cloudflare UUID, retains its modules and rebuilds the modules maintained here. It adds the authenticated browser-login hook immediately before CRM message journaling if the deployed baseline still lacks that hook. It preserves the pre-existing owner screen module for compatibility.
 
 The build checks the deployment has one active version, that version remains active during assembly, and the bindings, cron schedules and integration points match. Unpromoted preview builds can have higher version numbers and are ignored. If a checked-in legacy runtime file listed in `legacy-source.json` changes, the build fails before it can silently omit the edit. To remove the overlay, reconcile the current live AI Sprint, moderation and other runtime sources into the repository, verify routing, bindings and schedules against production, then restore a normal source-based Wrangler entry point. Regenerating the hashes alone does not integrate an edit. Coordinate releases so a separate production deployment does not race the upload.
 

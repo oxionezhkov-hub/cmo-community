@@ -7,7 +7,7 @@ import {attachHooks,multipart,prepare,versionModules} from './release.mjs';
 
 const driver=[
   'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)',
-  'runOwnerReminders(event,env,ownerDeliver)','if(verified){try{await crmInbound(env,update);',
+  'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));','if(verified){try{await crmInbound(env,update);',
   'crmAdminCommand(env,update,WORKER_URL)'
 ].join('\n');
 function fixture(){
@@ -32,6 +32,10 @@ test('assembles owned modules and preserves unrelated multipart bytes',async()=>
     assert.match(admin,/const crmCovers=/);assert.match(admin,/BroadcastChannel/);
     assert.match(owner,/from "\.\/crm-history\.mjs"/);assert.match(owner,/crmFetch\(e,/);
     assert.match(owner,/ownerDeliver/);assert.match(owner,/ownerUpdate/);
+    const worker=await readFile(join(out,'worker.js'),'utf8');
+    assert.match(worker,/ctx\.waitUntil\(runPublicReminders\(event,env,publicDeliver\)\)/);
+    assert.match(owner,/publicDeliver/);
+    await Promise.all(['public-reminders.mjs','public-events.mjs'].map(file=>readFile(join(out,file))));
     const bad=new FormData();bad.append('../bad.js','x');await assert.rejects(multipart(Buffer.from(await new Response(bad).arrayBuffer())),/Unsupported/);
   }finally{await rm(folder,{recursive:true,force:true});}
 });

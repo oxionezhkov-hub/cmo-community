@@ -1,9 +1,10 @@
-import {crmFetch} from '../crm-history.mjs';
+import {tg, postCard, signature, calendarURL, transcribe} from './transport.js';
+import {publicUpdate} from '../public-registration.mjs';
+export {publicDeliver} from '../public-registration.mjs';
 import {buildICS,googleCalendarURL} from '../flow.js';
 import {readYadroLinks} from '../admin-v2.mjs';
 import {previousProfile} from '../legacy-profile.js';
 import {escape,newFlow,normalizeFlow,openEvent,beginForm,advance,change,screens,starts} from './funnel.js';
-import images from './pictures.json';
 const origin='https://cmo-razbory.oxion-ezhkov.workers.dev',root='/yadro-owner-preview',key='review-v1',baseKey='review-v1-primary',prefix='yr:';
 const catalogKey=Symbol('catalog');
 const example={project:'B2B-сервис',issue:'Мало сделок после демо',help:'Найти потери в воронке'};
@@ -30,50 +31,14 @@ function preset(kind,catalog){
  if(kind==='attended'&&id){f.bookings[id]='registered';f.bookingTypes[id]='guest';advance(f,'attended',id,catalog);}
  return s;
 }
-async function tg(e,method,data){
- const res=await crmFetch(e,'https://api.telegram.org/bot'+e.BOT_TOKEN+'/'+method,{method:'POST',headers:data instanceof FormData?{}:{'content-type':'application/json'},body:data instanceof FormData?data:JSON.stringify(data),signal:AbortSignal.timeout(20000)});
- const out=await res.json();if(!out.ok)throw Error(method+' failed '+out.error_code);return out.result;
-}
-function form(args,key,blob,name){const f=new FormData();for(const [a,b] of Object.entries(args))f.set(a,typeof b==='string'?b:JSON.stringify(b));f.set(key,blob,name);return f;}
 const speak=(e,text)=>tg(e,'sendMessage',{chat_id:e.ADMIN_ID,text});
 const cb=(s,action,label)=>({text:label,callback_data:prefix+s.run+':'+s.revision+':'+action});
-function media(src){
- const local=typeof src==='string'&&/^\/official-media\/[\w.-]+$/.test(src)?images[src.split('/').pop()]:null;
- const data=typeof src==='string'?/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(src):null;
- if(local||data){const type=data?.[1]||'jpeg';return {blob:new Blob([Uint8Array.from(atob(local||data[2]),ch=>ch.charCodeAt(0))],{type:'image/'+type}),name:'cmo.'+(type==='jpeg'?'jpg':type)};}
- if(typeof src==='string'&&(/^https:\/\//.test(src)||/^\/(?:images|official-media|studio-media)\/[\w.-]+$/.test(src)))return {url:new URL(src,origin).href};
- return null;
-}
-async function photo(e,source,args){const m=media(source);if(!m)return null;try{return await tg(e,'sendPhoto',m.blob?form(args,'photo',m.blob,m.name):{...args,photo:m.url});}catch{if(!m.blob)return null;try{return await tg(e,'sendDocument',form(args,'document',m.blob,m.name));}catch{return null;}}}
 const keyboard=(s,buttons)=>(buttons||[]).map(b=>[b.action==='cabinet'?{text:b.label,web_app:{url:origin+'/app'}}:b.url?{text:b.label,url:b.url}:cb(s,b.action,b.label)]);
 async function sendCard(env,s,card){
- const html=[card.title&&'<b>'+escape(card.title)+'</b>',card.text].filter(Boolean).join('\n\n');
- const rows=keyboard(s,card.buttons),markup=rows.length?{reply_markup:{inline_keyboard:rows}}:{};
- let result;
- if(card.image){
-  const visibleLength=html.replace(/<[^>]+>/g,'').replace(/&(amp|quot|gt|lt);/g,'x').length;
-  const one=visibleLength<=1024;
-  result=await photo(env,card.image,{chat_id:env.ADMIN_ID,caption:one?html:'',parse_mode:'HTML',...(one?markup:{})});
-  if(result&&!one){s.cards.push(result.message_id);result=null;}
- }
- if(!result){
-  const chunks=[];let chunk='';
-  for(const line of html.split('\n')){if(chunk&&chunk.length+line.length+1>3950){chunks.push(chunk);chunk='';}chunk+=(chunk?'\n':'')+line;}
-  if(chunk)chunks.push(chunk);
-  for(const [i,t] of chunks.entries()){result=await tg(env,'sendMessage',{chat_id:env.ADMIN_ID,text:t,parse_mode:'HTML',link_preview_options:{is_disabled:true},...(i===chunks.length-1?markup:{})});if(i<chunks.length-1)s.cards.push(result.message_id);}
- }
- if(!result)return;s.cards.push(result.message_id);
- await env.YADRO_REVIEW_DB.prepare('INSERT OR REPLACE INTO owner_cards VALUES(?,?,?,?,?)').bind(result.message_id,s.flow.step,s.flow.eventId||'',card.title||'',card.text).run();
- if(card.videoNote){try{await tg(env,'sendVideoNote',{chat_id:env.ADMIN_ID,video_note:card.videoNote});}catch{}}
-}
-async function signature(env,data){
- const enc=new TextEncoder();const k=await crypto.subtle.importKey('raw',enc.encode(env.BOT_TOKEN),{name:'HMAC',hash:'SHA-256'},false,['sign']);
- const bytes=await crypto.subtle.sign('HMAC',k,enc.encode('owner-calendar-v1|'+data));return [...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
-}
-async function calendarURL(env,ev){
- if(!ev)return '';
- const until=Math.floor(Math.max(Date.now()+86400000,(Date.parse(ev.date)||Date.now())+86400000)/1000);
- return origin+root+'/calendar/'+encodeURIComponent(ev.id)+'.ics?until='+until+'&sig='+await signature(env,ev.id+'|'+until);
+ const ids=await postCard(env,env.ADMIN_ID,card,keyboard(s,card.buttons));
+ if(!ids.length)return;
+ s.cards.push(...ids);
+ await env.YADRO_REVIEW_DB.prepare('INSERT OR REPLACE INTO owner_cards VALUES(?,?,?,?,?)').bind(ids.at(-1),s.flow.step,s.flow.eventId||'',card.title||'',card.text).run();
 }
 async function draw(e,s,ephemeral=false){
  if(!ephemeral){s.cards=[];s.revision++;}
@@ -118,16 +83,8 @@ async function transition(env,s,action,value){
  if(action==='guest'&&!['gate','profile_review'].includes(s.flow.step)){await verifyAccess(env,s);return;}
  change(s.flow,action,value,events(s));
 }
-async function transcribe(env,voice){
- if(!voice||voice.duration>180||voice.file_size>6000000)throw Error('voice-size');
- const f=await tg(env,'getFile',{file_id:voice.file_id});
- const r=await fetch('https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+f.file_path,{signal:AbortSignal.timeout(10000)});
- if(!r.ok||Number(r.headers.get('content-length'))>6000000)throw Error('voice-size');
- const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length>6000000)throw Error('voice-size');
- const result=await env.YADRO_REVIEW_AI.run('@cf/openai/whisper',{audio:Array.from(bytes)});if(!result.text)throw Error('voice-empty');
- return result.text;
-}
 export async function ownerUpdate(update,e){
+ if(await publicUpdate(update,e))return true;
  const m=update.message,c=update.callback_query,from=m?.from||c?.from,chat=m?.chat||c?.message?.chat;
  if(!e.ADMIN_ID||String(from?.id)!==String(e.ADMIN_ID)||chat?.type!=='private'||String(chat.id)!==String(e.ADMIN_ID))return false;
  const text=m?.text?.trim()||'';
