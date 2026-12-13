@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {attachHooks,multipart,prepare} from './release.mjs';
+
+const driver=[
+  'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)',
+  'runOwnerReminders(event,env,ownerDeliver)','if(verified){try{await crmInbound(env,update);',
+  'crmAdminCommand(env,update,WORKER_URL)'
+].join('\n');
+function fixture(){
+  return new Map([['worker.js',Buffer.from(driver)],['ai-sprint-integration.js',Buffer.from('AiSprintState crmFetch')],['owner-screen.html',Buffer.from('<p>existing screen</p>')],['unrelated.mjs',Buffer.from('export const sentinel=42;')]]);
+}
+test('checks verified login hook ordering, idempotency, and production integrations',()=>{
+  const deployed=fixture();attachHooks(deployed);const patched=deployed.get('worker.js').toString();
+  assert.ok(patched.indexOf('if(verified&&await browserAdminUpdate')<patched.indexOf('await crmInbound'));
+  attachHooks(deployed);assert.equal(deployed.get('worker.js').toString(),patched);
+  deployed.delete('ai-sprint-integration.js');assert.throws(()=>attachHooks(deployed),/missing/i);
+  const old=fixture();old.set('worker.js',Buffer.from('export default {}'));assert.throws(()=>attachHooks(old),/integration point/);
+});
+test('assembles owned modules and preserves unrelated multipart bytes',async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'yadro-release-test-'));try{
+    const form=new FormData();for(const [name,body] of fixture())form.append(name,new Blob([body]),name);
+    const raw=Buffer.from(await new Response(form).arrayBuffer());
+    const snapshot=join(folder,'baseline.multipart'),out=join(folder,'bundle');
+    await writeFile(snapshot,raw);await prepare(snapshot,out);
+    assert.deepEqual(await readFile(join(out,'unrelated.mjs')),fixture().get('unrelated.mjs'));
+    assert.deepEqual(await readFile(join(out,'owner-screen.html')),fixture().get('owner-screen.html'));
+    const admin=await readFile(join(out,'admin-v2.html'),'utf8'),owner=await readFile(join(out,'yadro-owner.mjs'),'utf8');
+    assert.match(admin,/const crmCovers=/);assert.match(admin,/BroadcastChannel/);
+    assert.match(owner,/from "\.\/crm-history\.mjs"/);assert.match(owner,/crmFetch\(e,/);
+    assert.match(owner,/ownerDeliver/);assert.match(owner,/ownerUpdate/);
+    const bad=new FormData();bad.append('../bad.js','x');await assert.rejects(multipart(Buffer.from(await new Response(bad).arrayBuffer())),/Unsupported/);
+  }finally{await rm(folder,{recursive:true,force:true});}
+});

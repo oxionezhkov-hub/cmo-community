@@ -1,0 +1,45 @@
+# CMO Ядро
+
+The production Worker is `cmo-razbory`. The current funnel runs in the owner's private Telegram chat. The event, CRM and dialog administration page is `/yadro-admin`. Browser access requires approval by the Telegram owner. The cabinet button opens the established `/app`.
+
+## Verify and release
+
+Use Node 22.13+ and the pinned tools in the repository.
+
+```sh
+npm ci
+npm run test:yadro
+npm run check:worker
+```
+
+The first two commands run locally. The Wrangler dry run reads the currently deployed Worker using `CLOUDFLARE_API_TOKEN` with Workers Read for the configured account. It assembles the artifact under ignored `.wrangler/yadro-release/`. The GitHub workflow runs local tests on pull requests and pushes without production credentials. Deploying is a separate operator action.
+
+For an authorized release, use a token with Workers edit access and D1 permissions. Apply the additive D1 migrations before publishing. Existing tables are retained. The migration commands do not copy any production CRM or participant data into Git.
+
+```sh
+npm run migrate:yadro
+npx wrangler deploy
+```
+
+The Worker retains its existing KV, AI, D1, Durable Object and service bindings. Telegram and payment secrets stay in Cloudflare. The minute trigger delivers owner-test reminders alongside the established production schedules. The preset simulations do not enqueue messages for other people.
+
+## Why the build reads the active Worker
+
+The historical root `worker.js` in Git predates the deployed AI Sprint and moderation changes. Publishing that entry point alone would replace those changes. The Wrangler build reads the active multipart export, retains its modules and rebuilds the six files maintained here. It adds the authenticated browser-login hook immediately before CRM message journaling if the deployed baseline still lacks that hook. It preserves the pre-existing owner screen module for compatibility.
+
+The build checks the deployment has one active version, the latest upload is active, and the bindings, cron schedules and integration points match. If a checked-in legacy runtime file listed in `legacy-source.json` changes, the build fails before it can silently omit the edit. To remove the overlay, reconcile the current live AI Sprint, moderation and other runtime sources into the repository, verify routing, bindings and schedules against production, then restore a normal source-based Wrangler entry point. Regenerating the hashes alone does not integrate an edit. Coordinate releases so a separate production deployment does not race the upload.
+
+To inspect a privately saved production multipart export offline, use a new temporary directory. Keep both the export and the result out of Git.
+
+```sh
+node yadro/release.mjs --snapshot /tmp/cmo-worker.multipart --out /tmp/cmo-worker-check
+```
+
+## Source map
+
+- `owner-preview/test.js` and `owner-preview/funnel.js` handle owner-only event links, registration, followups and calendar links.
+- `owner-preview/reminders.js` implements per-run D1 claims for the three event reminders.
+- `admin-v2.mjs`, `admin-v2.html` and `admin-login.mjs` serve the event editor, CRM, attachments and owner-approved browser login.
+- `crm-history.mjs` journals Telegram activity using the shared D1 database.
+- `backfill-crm.mjs` provides the historical KV-to-CRM import. Its default mode reports counts without writing.
+- `migrations/` contains the owner test, CRM, reminders and browser session schemas. Event entries and links are maintained through the live administration interface.

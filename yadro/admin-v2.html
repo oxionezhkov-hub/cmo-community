@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#fff">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https: data: blob:; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>Управление Ядром</title>
+<style>
+:root{color-scheme:light;--surface:#fff;--bg:#f8f6f5;--ink:#221c1a;--muted:#6d625d;--line:#e9e0db;--accent:#bb331d;--accent-bg:#fff0eb;--good:#1a6750;--good-bg:#ebf7f0;--warn:#7c4c16;--warn-bg:#fff4db;--radius:15px;--nav:203px;font:15px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+*,*::before,*::after{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}.layout{display:grid;grid-template-columns:var(--nav) minmax(0,1fr);min-height:100dvh}.sidebar{background:var(--surface);border-right:1px solid var(--line);padding:24px 12px}.nav{position:sticky;top:24px;display:grid;gap:6px}.nav button{display:flex;align-items:center;gap:10px;text-align:left;border:0;border-radius:10px;background:transparent;padding:11px 12px;color:var(--muted);font-weight:620}.nav button:hover,.tab:hover,.user-row:hover{background:#f8f4f1}.nav button[aria-current=page]{background:var(--accent-bg);color:var(--accent)}.icon{width:18px;height:18px;vertical-align:middle;flex:none;stroke-width:1.75}.main{width:min(1360px,100%);margin:0 auto;padding:34px clamp(18px,4vw,48px) 48px;min-width:0}.page-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 22px}h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,3vw,34px);font-weight:700;letter-spacing:-.046em}h2{font-size:21px;letter-spacing:-.03em}h3{font-size:15px}.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:39px;border:1px solid var(--line);background:var(--surface);text-decoration:none;border-radius:9px;padding:8px 13px;font-weight:650;font-size:14px;white-space:nowrap}.button:hover{border-color:#d6ada0;background:#fff9f6}.button.primary{color:#fff;border-color:transparent;background:linear-gradient(115deg,#ab2817,#ba391a 58%,#b94616)}.button.primary:hover{background:#a62e17}.button.small{font-size:13px;min-height:33px;padding:5px 9px}.button.icon-only{width:36px;padding:7px}.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);min-width:0}.panel-header{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}.tools{margin:0 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tools .field{min-height:38px}.tools .search{flex:1;min-width:min(100%,170px);max-width:330px}.search-wrap{position:relative;display:flex;align-items:center}.search-wrap .icon{position:absolute;left:11px;pointer-events:none;color:var(--muted)}.field.search{padding-left:36px}.field{width:100%;padding:8px 10px;border:1px solid #dcd0ca;border-radius:9px;background:#fff;min-height:40px}.field[readonly]{background:#faf7f5}.field::placeholder{color:#7c7069}textarea.field{resize:vertical;min-height:92px}select.field{width:auto}.muted{color:var(--muted);font-size:13px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:12px 15px;border-bottom:1px solid var(--line);vertical-align:middle}thead th{background:#fcf9f7;color:#665a54;font-size:12px;font-weight:680;letter-spacing:.015em}tbody tr:last-child>*{border-bottom:0}tbody tr:hover{background:#fffcfa}th:first-child{border-top-left-radius:var(--radius)}th:last-child{border-top-right-radius:var(--radius)}.table-actions{text-align:right}.event,.person{display:flex;align-items:center;gap:11px}.event-image,.avatar{display:grid;place-items:center;flex:none;overflow:hidden;background:var(--accent-bg);color:var(--accent);font-weight:700}.event-image{width:48px;height:38px;border-radius:8px}.avatar{width:36px;height:36px;border-radius:50%;font-size:12px}.event-image img,.avatar img{width:100%;height:100%;object-fit:cover}.avatar.large{width:48px;height:48px;font-size:15px}.label{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;background:#f4efed;color:#6b5d57;font-size:12px;font-weight:625;white-space:nowrap}.label::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.label.good{background:var(--good-bg);color:var(--good)}.label.warn{background:var(--warn-bg);color:var(--warn)}.label.bad{background:var(--accent-bg);color:var(--accent)}.blank{padding:30px 18px;text-align:center;color:var(--muted);overflow-wrap:anywhere;white-space:normal}.empty-error{color:var(--accent)}.segmented{display:flex;gap:4px;padding:4px;background:#efe9e5;border-radius:10px;width:max-content;max-width:100%;margin-bottom:14px}.tab{border:0;background:transparent;border-radius:7px;font-size:13px;padding:7px 12px;color:var(--muted);font-weight:650}.tab[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px #44221419}.convbar{height:5px;border-radius:5px;background:#f0e7e2;min-width:62px;max-width:140px;margin-top:5px}.convbar div{height:100%;border-radius:5px;background:linear-gradient(90deg,#d04d2c,#ee8b55)}.tab-help{margin:0 0 13px}.dialogs-grid{display:grid;grid-template-columns:minmax(210px,286px) minmax(0,1fr);gap:14px;align-items:start}.left-search{padding:12px;border-bottom:1px solid var(--line)}.dialog-users{max-height:68vh;overflow:auto}.user-row{width:100%;display:flex;align-items:center;gap:9px;text-align:left;padding:9px 12px;border:0;border-bottom:1px solid var(--line);background:transparent}.user-row:last-child{border-bottom:0}.user-row[aria-pressed=true]{background:var(--accent-bg)}.user-row .person{width:100%;min-width:0}.user-row .user-meta{overflow:hidden}.user-meta>*{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.messages{display:grid;gap:12px;min-height:280px;max-height:57vh;overflow:auto;padding:17px;background:#fcfaf9;align-content:start}.message{justify-self:start;max-width:min(560px,92%);border:1px solid var(--line);border-radius:12px 12px 12px 4px;background:#fff;padding:9px 11px;overflow-wrap:anywhere;min-width:0}.message.bot{justify-self:end;background:var(--accent-bg);border-color:#f5dbce;border-radius:12px 12px 4px 12px}.message.system{justify-self:center;background:#f3efec;border:0;border-radius:8px}.message p{white-space:pre-wrap;margin:4px 0}.message-header{display:flex;flex-wrap:wrap;align-items:center;gap:7px}.message-ref{font:12px/1.2 ui-monospace,"SFMono-Regular",monospace;max-width:100%;overflow:hidden;text-overflow:ellipsis;background:#fff;border:1px solid #e8d7ce;border-radius:5px;padding:2px 6px}.message-ref:hover{color:var(--accent)}.attachment img,.attachment video{display:block;max-width:min(100%,360px);max-height:300px;border-radius:7px}.attachment audio{display:block;width:min(100%,280px);height:34px}.more{justify-self:center}.foot-count{padding:8px 14px;border-top:1px solid var(--line)}dialog{width:min(calc(100vw - 24px),620px);max-height:calc(100dvh - 26px);border:1px solid var(--line);border-radius:16px;padding:0;box-shadow:0 15px 70px #462d2840;color:var(--ink);overflow:auto}dialog::backdrop{background:#251d1987}.modal-head,.modal-foot{background:var(--surface);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 17px;position:sticky;z-index:2}.modal-head{top:0;border-bottom:1px solid var(--line)}.modal-foot{bottom:0;border-top:1px solid var(--line);justify-content:flex-end}.form,.detail{display:grid;gap:12px;padding:15px 17px}.form label{display:grid;gap:4px;font-size:13px;font-weight:625}.form label.check{display:flex;align-items:center;gap:7px}.form label input[type=checkbox]{accent-color:var(--accent)}.form-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}.form select.field{width:100%}.detail dl{display:grid;gap:7px 12px;grid-template-columns:minmax(85px,140px) minmax(0,1fr);margin:0}.detail dt{color:var(--muted);font-size:13px}.detail dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.detail pre{margin:0;padding:10px;background:#faf6f3;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px}.answer-list{display:grid;gap:5px 10px!important}.detail .person .muted{overflow-wrap:anywhere}.error{font-size:13px;color:var(--accent);white-space:pre-wrap;overflow-wrap:anywhere}.user-table{min-height:180px}.result{white-space:pre-wrap;overflow-wrap:anywhere}.toast{position:fixed;right:18px;bottom:18px;max-width:min(440px,calc(100vw - 36px));padding:10px 14px;border:1px solid var(--line);background:#26201e;color:#fff;border-radius:9px;font-size:13px;box-shadow:0 3px 15px #2717121a;z-index:4}.toast:empty{display:none}
+@media(max-width:850px){:root{--nav:160px}.main{padding:25px 16px 38px}.dialogs-grid{grid-template-columns:minmax(174px,225px) minmax(0,1fr)}th,td{padding:10px 11px}}
+@media(max-width:670px){.layout{display:block}.sidebar{position:sticky;top:0;z-index:3;padding:6px 6px;border-right:0;border-bottom:1px solid var(--line);padding-top:max(6px,env(safe-area-inset-top))}.nav{position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.nav button{justify-content:center;gap:5px;font-size:12px;padding:9px 3px}.nav .icon{width:15px;height:15px}.main{padding:20px 11px 36px}.page-head{margin-bottom:14px;flex-wrap:wrap}.button{min-height:36px;padding:7px 9px;font-size:12px}.tools{gap:6px}.dialogs-grid{grid-template-columns:minmax(0,1fr);gap:9px}.dialog-users{max-height:28vh}.messages{min-height:220px;max-height:52vh}.panel-header{padding:11px}.form-grid{grid-template-columns:1fr}.form,.detail{padding-inline:13px}.detail dl{grid-template-columns:minmax(72px,95px) minmax(0,1fr)}}
+@media(max-width:545px){.compact-table table{white-space:normal}.compact-table thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}.compact-table tbody,.compact-table td{display:block}.compact-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px;padding:11px 12px;border-bottom:1px solid var(--line);align-items:center}.compact-table tbody tr:last-child,.compact-table td{border-bottom:0}.compact-table td{padding:0;min-width:0;font-size:13px}.compact-table td:first-child,.compact-table td[colspan]{grid-column:1/-1}.compact-table td:first-child{margin-bottom:3px}.compact-table .user-meta strong,.compact-table .event strong{font-size:15px;overflow-wrap:anywhere}.compact-table .user-meta>*{white-space:normal}.compact-table td[data-caption]::before{display:block;content:attr(data-caption);color:var(--muted);font-size:11px}}
+@media(prefers-reduced-motion:no-preference){.button,.nav button,.tab{transition:background .16s ease,color .16s ease}}
+[hidden]{display:none!important}.login-screen{display:grid;place-items:center;min-height:100dvh;padding:18px}.login-card{display:grid;gap:15px;width:min(100%,430px);padding:24px}.login-code{background:#f8f3f0;padding:12px;border-radius:9px;display:grid;gap:4px}.login-code strong{font:650 24px/1.2 ui-monospace,"SFMono-Regular",monospace;letter-spacing:.1em}.login-note:empty{display:none}.logout{margin-top:16px;background:transparent}.login-card .button{width:max-content}.login-card .button.primary{width:100%}.login-card h1{font-size:27px}@media(max-width:670px){.logout{margin:2px 0 0 auto;min-height:29px;display:flex}}
+</style>
+</head>
+<body>
+<main class="login-screen" id="login"><section class="panel login-card"><h1>Админка Ядра</h1><p class="muted" role="status">Проверяем вход…</p></section></main>
+<div class="layout" id="layout" hidden><aside class="sidebar"><nav id="nav" class="nav" aria-label="Разделы"></nav><button type="button" class="button logout" data-action="sign-out">Выйти</button></aside><main id="main" class="main"></main></div>
+<dialog id="modal" aria-labelledby="modal-title"></dialog><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const endpoint = '/yadro-admin/api/';
+const menu = [['events','Встречи','calendar'],['users','Пользователи','users'],['dialogs','Диалоги','chat']];
+const steps = [['','Новый пользователь'],['group_seen','В общих чатах'],['form_done','Заполнил анкету'],['event_interest','Заинтересовался встречей'],['event_confirmed','Подтвердил участие'],['core_interest','Заинтересовался Ядром'],['core_joined','В Ядре']];
+const glyphs = {
+  calendar:'<path d="M8 3v4m8-4v4M4 10h16"/><rect x="4" y="5" width="16" height="16" rx="2"/>',
+  users:'<circle cx="9" cy="8" r="3"/><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-14a3 3 0 0 1 0 6m5 8v-2a4 4 0 0 0-3-4"/>',
+  chat:'<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4zm4 3h8m-8 4h5"/>',
+  add:'<path d="M12 5v14M5 12h14"/>',search:'<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+  close:'<path d="m6 6 12 12M18 6 6 18"/>',edit:'<path d="m15 5 4 4m-3-5 4 4-10 10-5 1 1-5z"/>',
+  refresh:'<path d="M20 6v5h-5M4 18v-5h5m-4-3a7 7 0 0 1 12-4l3 5M4 13l3 5a7 7 0 0 0 12-4"/>',
+  link:'<path d="m10 13 4-4m-5 7-1 1a3 3 0 0 1-4-4l3-3a3 3 0 0 1 4 0m4-2 1-1a3 3 0 0 1 4 4l-3 3a3 3 0 0 1-4 0"/>',
+  upload:'<path d="M12 15V4m-4 4 4-4 4 4M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/>',
+};
+const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+glyphs[name]+'</svg>';
+const $ = selector => document.querySelector(selector);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, letter => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[letter]);
+const count = n => new Intl.NumberFormat('ru-RU').format(n);
+const nameOf = user => user.name || (user.username ? '@'+String(user.username).replace(/^@/,'') : 'Пользователь '+user.id);
+const handleOf = user => user.username ? '@'+String(user.username).replace(/^@/,'') : 'Telegram ID '+user.id;
+const joined = flag => flag === 1 || flag === true || flag === '1';
+const stage = user => Math.min(steps.length-1,Math.max(0,Number(user.stage)||0));
+const userKey = user => String(user.id);
+const selected = () => app.users.find(user => userKey(user) === app.user);
+const isZoom = value => safeUrl(value, false);
+const moscowDate = new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const asDate = value => new Date(typeof value === 'number' || /^\d{10,13}$/.test(String(value)) ? Number(value)*(Number(value) < 1e12 ? 1000 : 1) : value || NaN);
+const when = value => Number.isFinite(+asDate(value)) ? moscowDate.format(asDate(value)) : '—';
+const dateInput = value => Number.isFinite(+asDate(value)) ? new Date(+asDate(value)+10800000).toISOString().slice(0,16) : '';
+const dateValue = value => Number.isFinite(+asDate(value)) ? +asDate(value) : 0;
+const app = { page:'events', events:[], users:[], loaded:{events:false,users:false}, loading:{events:false,users:false}, errors:{}, user:'', userTab:'list', sort:'active', query:'', dialogQuery:'', history:{id:'',rows:[],more:false,loading:false,error:''}, toastTimer:null };
+const login = { authenticated:false, challenge:null, timer:null, busy:false, polling:false };
+const loginChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('cmo-yadro-admin-session') : null;
+const labels = {blocked:'Заблокирован',active:'Доступен',unknown:'Неизвестно'};
+function safeUrl(value,image=false){
+  const raw=String(value||'').trim();
+  if(!raw) return '';
+  if(image && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[a-z0-9+/=]+$/i.test(raw)) return raw;
+  try {const url=new URL(raw,location.href);return (url.protocol==='https:'||image&&url.origin===location.origin) && (image || /^https:\/\/[^\s]+$/i.test(raw)) && !url.username&&!url.password ? url.href : '';} catch {return '';}
+}
+function action(text, key, options={}){
+  const {glyph='',type='',value='',label='',aria=''}=options;
+  return '<button type="button" class="button '+type+'" data-action="'+key+'"'+(value!==''?' data-value="'+esc(value)+'"':'')+(label?' aria-label="'+esc(label)+'" title="'+esc(label)+'"':'')+aria+'>'+(glyph?icon(glyph):'')+esc(text)+'</button>';
+}
+function search(value,key,name){return '<label class="search-wrap search">'+icon('search')+'<input autocomplete="off" type="search" class="field search" id="'+key+'" placeholder="Имя, @username или ID" aria-label="'+name+'" value="'+esc(value)+'"></label>';}
+function label(text,type=''){return '<span class="label '+type+'">'+esc(text)+'</span>';}
+function image(value,fallback,type){const src=safeUrl(value,true);return '<span class="'+type+'">'+(src?'<img src="'+esc(src)+'" alt="" decoding="async" referrerpolicy="no-referrer" data-fallback="'+esc(fallback)+'">':esc(fallback))+'</span>';}
+function skin(user,large=false){
+  const kind='avatar'+(large?' large':'');
+  const initials=nameOf(user).split(/\s+/).slice(0,2).map(word=>word[0]||'').join('').toLocaleUpperCase('ru-RU');
+  const src=avatarSrc(user);
+  if(src)return image(src,initials,kind);
+  return '<span class="'+kind+'" data-portrait="'+esc(userKey(user))+'">'+esc(initials)+'</span>';
+}
+function person(user,large=false){return '<div class="person">'+skin(user,large)+'<div class="user-meta"><div><strong>'+esc(nameOf(user))+'</strong></div><div class="muted">'+esc(handleOf(user))+'</div></div></div>';}
+function blocked(user){return user.blocked===null||user.blocked===undefined ? label(labels.unknown) : joined(user.blocked) ? label(labels.blocked,'bad') : label(labels.active,'good');}
+function head(title,actions=''){return '<div class="page-head"><h1>'+title+'</h1><div class="actions">'+actions+'</div></div>';}
+function blank(text,bad=false){return '<div class="blank'+(bad?' empty-error':'')+'" role="status">'+esc(text)+'</div>';}
+function loadState(key){return app.loading[key]?'Загрузка…':app.errors[key]||'';}
+function statusPanel(key){const status=loadState(key);return status?'<div class="panel">'+blank(status,Boolean(app.errors[key]))+'</div>':'';}
+function table(labels,body,countText='',compact=false){
+  return '<div class="panel"><div class="table-wrap'+(compact?' compact-table':'')+'"><table><thead><tr>'+labels.map(title=>'<th scope="col">'+title+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+(countText?'<div class="foot-count muted">'+esc(countText)+'</div>':'')+'</div>';
+}
+function tableEmpty(columns,text){return '<tr><td colspan="'+columns+'">'+blank(text)+'</td></tr>';}
+function eventsView(){
+  const title=head('Встречи',action('Обновить','reload',{glyph:'refresh'})+action('Другие ссылки','links',{glyph:'link'})+action('Добавить встречу','edit-event',{glyph:'add',type:'primary'}));
+  const notice=statusPanel('events');if(notice)return title+notice;
+  const rows=[...app.events].sort((a,b)=>dateValue(b.date)-dateValue(a.date)).map(event=>'<tr><td><div class="event">'+image(event.image,'','event-image')+'<div><strong>'+esc(event.title)+'</strong><div class="muted">'+esc(event.speaker)+'</div></div></div></td><td data-caption="Начало (МСК)">'+esc(when(event.date))+'</td><td data-caption="Длительность">'+esc(event.durationMinutes?event.durationMinutes+' мин.':'—')+'</td><td>'+label(event.waitlist?'Лист ожидания':'Открыта',event.waitlist?'warn':'good')+'</td><td class="table-actions">'+action('Изменить','edit-event',{glyph:'edit',type:'small',value:event.id})+'</td></tr>').join('');
+  return title+table(['Встреча','Начало (МСК)','Минут','Запись',''],rows||tableEmpty(5,'Встреч пока нет.'),'',true);
+}
+function matching(users,query){const q=query.trim().toLocaleLowerCase('ru-RU').replace(/^@/,'');return q?users.filter(user=>[user.name||'',String(user.username||'').replace(/^@/,''),user.id].some(value=>String(value).toLocaleLowerCase('ru-RU').includes(q))):users;}
+function sortedUsers(users){const compareName=(a,b)=>nameOf(a).localeCompare(nameOf(b),'ru',{numeric:true});
+  const orders={name:compareName,active:(a,b)=>dateValue(b.last_active)-dateValue(a.last_active),stage:(a,b)=>stage(b)-stage(a),id:(a,b)=>userKey(a).localeCompare(userKey(b),'en',{numeric:true}),blocked:(a,b)=>Number(joined(b.blocked))-Number(joined(a.blocked))};
+  orders.username=(a,b)=>String(a.username||'').localeCompare(String(b.username||''),'ru');
+  const key=app.sort.replace(/-reverse$/,'');const compare=orders[key]||orders.active;const direction=app.sort.endsWith('-reverse')?-1:1;
+  return [...users].sort((a,b)=>direction*compare(a,b)||compareName(a,b));
+}
+function userRows(){
+  const users=sortedUsers(matching(app.users,app.query));
+  const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
+  return table(['Пользователь','Этап','Доставка в боте','Активность (МСК)',''],body||tableEmpty(5,app.query?'По этому запросу никого нет.':'Пользователей пока нет.'),count(users.length)+' из '+count(app.users.length),true);
+}
+function conversion(){
+  const users=app.users,total=users.length;
+  if(!total)return '<div class="panel">'+blank('Пользователей пока нет.')+'</div>';
+  const percent=(n,d)=>d?new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1}).format(n/d):'—';
+  const rows=steps.slice(1).map(([field,title],index)=>{
+    const previous=steps[index][0];
+    const reached=users.filter(user=>joined(user[field]));
+    const base=previous?users.filter(user=>joined(user[previous])):users;
+    const withPrevious=previous?reached.filter(user=>joined(user[previous])).length:reached.length;
+    const skipped=reached.length-withPrevious;
+    const width=reached.length/total*100;
+    return '<tr><th scope="row">'+esc(title)+'</th><td>'+count(reached.length)+'</td><td>'+percent(reached.length,total)+'<div class="convbar" aria-hidden="true"><div style="width:'+width+'%"></div></div></td><td>'+percent(withPrevious,base.length)+' <span class="muted">('+count(withPrevious)+' из '+count(base.length)+')</span></td><td>'+count(skipped)+'</td></tr>';
+  }).join('');
+  return '<p class="muted tab-help">Всего пользователей: '+count(total)+'. Доля от предыдущего этапа учитывает тех, у кого отмечены оба этапа. Последний столбец показывает пользователей без отметки на предыдущем этапе.</p>'+table(['Этап','Пользователей','От всех','От предыдущего этапа','Без предыдущего этапа'],rows);
+}
+function usersView(){
+  const title=head('Пользователи',action('Обновить','reload',{glyph:'refresh'})+action('Импорт оплат','paid',{glyph:'upload',type:'primary'}));
+  const notice=statusPanel('users');if(notice)return title+notice;
+  const tabs='<div class="segmented" aria-label="Вид">'+[['list','Список'],['conversion','Конверсия']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
+  if(app.userTab==='conversion')return title+tabs+conversion();
+  const sorts=[['active','По последней активности'],['name','По имени'],['stage','По этапу'],['id','По Telegram ID'],['blocked','Сначала заблокированные'],['username','По username'],['username-reverse','По username в обратном порядке'],['active-reverse','Сначала давняя активность'],['name-reverse','По имени от Я до А'],['stage-reverse','Сначала ранние этапы'],['id-reverse','По убыванию Telegram ID'],['blocked-reverse','Сначала без отметки блокировки']];
+  return title+tabs+'<div class="tools">'+search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
+}
+function dialogUsers(){
+  const users=matching(app.users,app.dialogQuery).sort((a,b)=>dateValue(b.last_active)-dateValue(a.last_active)||nameOf(a).localeCompare(nameOf(b),'ru'));
+  return users.length?users.map(user=>'<button type="button" class="user-row" data-action="select-user" data-value="'+esc(userKey(user))+'" aria-pressed="'+(userKey(user)===app.user)+'">'+person(user)+'</button>').join(''):blank(app.dialogQuery?'По этому запросу никого нет.':'Пользователей пока нет.');
+}
+const mediaLabels={voice:'Голосовое сообщение',video:'Видео',video_note:'Видеосообщение',photo:'Фото',document:'Файл',audio:'Аудио',animation:'Анимация',sticker:'Стикер'};
+function message(row){
+  const names={user:'Пользователь',bot:'Бот',system:'Система'};
+  const direction=Object.hasOwn(names,row.direction)?row.direction:'system';
+  const ref=row.ref==null?'':String(row.ref);
+  return '<article class="message '+direction+'"><div class="message-header"><strong>'+names[direction]+'</strong><time class="muted">'+esc(when(row.ts))+'</time>'+(ref?'<button type="button" class="message-ref" data-action="copy" data-value="'+esc(ref)+'" aria-label="Скопировать ref '+esc(ref)+'" title="Скопировать">'+esc(ref)+'</button>':'')+'</div>'+(row.body?'<p>'+esc(row.body)+'</p>':'')+(row.kind&&ref?'<div class="attachment">'+action(mediaLabels[row.kind]||'Вложение','media',{value:ref,type:'small'})+'</div>':'')+'</article>';
+}
+function historyView(){
+  const {rows,more,loading,error}=app.history;
+  return (more?'<div class="more">'+action(loading?'Загрузка…':'Загрузить предыдущие','older',{type:'small',aria:loading?' disabled':''})+'</div>':'')+(error?blank(error,true):'')+rows.map(message).join('')+(!rows.length&&!error?blank(loading?'Загрузка…':'Сообщений пока нет.'): '');
+}
+function dialogContent(){
+  const user=selected();
+  if(!user)return '<div class="panel">'+blank('Выбери пользователя слева, чтобы открыть его переписку.')+'</div>';
+  return '<section class="panel" aria-label="Переписка"><header class="panel-header">'+person(user)+action('Данные пользователя','user-detail',{type:'small',value:userKey(user)})+'</header><div class="messages" id="history" aria-live="polite">'+historyView()+'</div></section>';
+}
+function dialogsView(){
+  const title=head('Диалоги',action('Обновить','reload',{glyph:'refresh'}));
+  const notice=statusPanel('users');if(notice)return title+notice;
+  return title+'<div class="dialogs-grid"><section class="panel" aria-label="Пользователи"><div class="left-search">'+search(app.dialogQuery,'dialog-search','Найти собеседника')+'</div><div class="dialog-users" id="dialog-users">'+dialogUsers()+'</div></section><div id="dialog-content">'+dialogContent()+'</div></div>';
+}
+function render(){
+  if(!login.authenticated)return;
+  $('#nav').innerHTML=menu.map(([key,title,glyph])=>'<button type="button" data-action="nav" data-value="'+key+'"'+(app.page===key?' aria-current="page"':'')+'>'+icon(glyph)+title+'</button>').join('');
+  $('#main').innerHTML={events:eventsView,users:usersView,dialogs:dialogsView}[app.page]();
+  showAvatars($('#main'));
+  const history=$('#history');if(history)history.scrollTop=history.scrollHeight;
+}
+function toast(text){const el=$('#toast');el.textContent=text;clearTimeout(app.toastTimer);app.toastTimer=setTimeout(()=>{el.textContent='';},3500);}
+async function request(path,method='GET',body){
+  const response=await fetch(endpoint+path,{method,headers:{'X-CMO-Admin':'1',...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)}),cache:'no-store',credentials:'same-origin'});
+  if(response.ok)return response;
+  if(response.status===401&&login.authenticated)showLogin('Сессия истекла. Войди ещё раз.');
+  let error='';try{const data=await response.json();if(typeof data.error==='string')error=data.error;}catch{}
+  throw new Error(error||'Запрос не выполнен · '+response.status+'.');
+}
+async function api(path,method,body){return (await request(path,method,body)).json();}
+function showLogin(note=''){
+  clearTimeout(login.timer);
+  login.authenticated=false;login.challenge=null;
+  if($('#modal').open)$('#modal').close();
+  $('#layout').hidden=true;$('#login').hidden=false;
+  $('#main').replaceChildren();
+  app.events=[];app.users=[];app.user='';app.loaded={events:false,users:false};app.errors={};
+  app.history={id:'',rows:[],more:false,loading:false,error:''};
+  for(const imagePromise of activePortraits.values())imagePromise.then(src=>{if(src)URL.revokeObjectURL(src);});
+  activePortraits.clear();
+  $('#login').innerHTML='<section class="panel login-card"><h1>Вход в админку Ядра</h1><p class="muted">Подтверди вход в боте с аккаунта владельца.</p><p class="error login-note" id="login-note" role="status">'+esc(note)+'</p>'+action('Войти через Telegram','sign-in',{type:'primary'})+'</section>';
+}
+function openAdmin(){
+  clearTimeout(login.timer);login.challenge=null;
+  if(login.authenticated)return;
+  login.authenticated=true;$('#login').hidden=true;$('#layout').hidden=false;
+  navigate('events');
+}
+function showChallenge(result){
+  const url=String(result.url||'');
+  if(!/^https:\/\/t\.me\/cmo_razbory_bot\?start=adminlogin_[A-Za-z0-9_-]{32}$/.test(url)||!/^[A-F0-9]{4} [A-F0-9]{4}$/.test(result.code)||!Number.isFinite(result.expiresAt)){showLogin('Не удалось создать запрос на вход. Попробуй ещё раз.');return;}
+  login.challenge=result;
+  $('#login').innerHTML='<section class="panel login-card"><h1>Подтверди вход</h1><p class="muted">Открой бота, нажми «Запустить» и сравни код. После подтверждения вернись на эту страницу.</p><div class="login-code"><span class="muted">Код проверки</span><strong>'+esc(result.code)+'</strong></div><a class="button primary" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Открыть Telegram</a><p class="muted" id="login-note" role="status">Ждём подтверждения в Telegram</p><div>'+action('Новый код','sign-in',{type:'small'})+'</div></section>';
+  schedulePoll();
+}
+function loginResult(result){
+  if(result.status==='authenticated')openAdmin();
+  else if(result.status==='pending')showChallenge(result);
+  else if(result.status==='denied')showLogin('Вход отклонён. Можно создать новый код.');
+  else if(result.status==='expired')showLogin('Код истёк. Создай новый для входа.');
+  else showLogin();
+}
+async function auth(path,method='GET'){return api('auth/'+path,method);}
+function schedulePoll(delay=1800){
+  clearTimeout(login.timer);
+  if(login.challenge&&!document.hidden)login.timer=setTimeout(checkApproval,delay);
+}
+async function checkApproval(){
+  const challenge=login.challenge;
+  if(!challenge||login.busy||login.polling||document.hidden)return;
+  login.polling=true;
+  try{
+    const result=await auth('poll','POST');
+    if(login.challenge!==challenge)return;
+    if(result.status==='pending'&&result.url===challenge.url)$('#login-note').textContent='Ждём подтверждения в Telegram';
+    else loginResult(result);
+  }catch{
+    if(login.challenge!==challenge)return;
+    if(Date.now()>=challenge.expiresAt*1000){showLogin('Код истёк. Создай новый для входа.');return;}
+    $('#login-note').textContent='Не удалось проверить вход. Пробуем ещё раз…';
+  }finally{
+    login.polling=false;schedulePoll();
+  }
+}
+async function startLogin(){
+  if(login.busy||login.polling)return;
+  login.busy=true;clearTimeout(login.timer);
+  const button=$('#login button[data-action="sign-in"]');if(button)button.disabled=true;
+  try{loginResult(await auth('start','POST'));}
+  catch(error){showLogin(error.message);}
+  finally{login.busy=false;if(button)button.disabled=false;}
+}
+async function signOut(){
+  await auth('logout','POST');
+  loginChannel?.postMessage('logout');
+  showLogin();
+}
+async function load(key,reset=false){
+  if(app.loading[key]||app.loaded[key]&&!reset)return;
+  app.loading[key]=true;delete app.errors[key];render();
+  try{const data=await api(key);if(!Array.isArray(data[key]))throw new Error('Сервер вернул неполные данные.');app[key]=data[key];app.loaded[key]=true;}
+  catch(err){app.errors[key]=err.message;}
+  finally{app.loading[key]=false;render();}
+}
+const activePortraits=new Map();
+function avatarSrc(user){
+  if(typeof user.avatar!=='string')return '';
+  const url=safeUrl(user.avatar,true);
+  return url&&!url.includes('/yadro-admin/api/avatar')?url:'';
+}
+function showAvatars(root){
+  if(!root||!login.authenticated)return;
+  for(const node of root.querySelectorAll('[data-portrait]')) portraitObserver.observe(node);
+}
+const portraitObserver=new IntersectionObserver(entries=>{
+  for(const entry of entries){if(!entry.isIntersecting)continue;const node=entry.target;portraitObserver.unobserve(node);const id=node.dataset.portrait;
+    if(!activePortraits.has(id))activePortraits.set(id,request('avatar?id='+encodeURIComponent(id)).then(async response=>{
+      const blob=await response.blob();return blob.type.startsWith('image/')?URL.createObjectURL(blob):'';
+    }).catch(()=>''));
+    activePortraits.get(id).then(src=>{if(!src||!node.isConnected)return;const fallback=node.textContent;const img=new Image();img.alt='';img.src=src;img.decoding='async';img.dataset.fallback=fallback;node.replaceChildren(img);});
+  }
+});
+async function fetchHistory(id,older=false){
+  const target=app.history;
+  if(target.id!==id||target.loading||older&&!target.more)return;
+  const box=$('#history'),prevHeight=box?.scrollHeight||0,prevTop=box?.scrollTop||0;
+  target.loading=true;target.error='';
+  if(box)box.innerHTML=historyView();
+  try {
+    const min=target.rows[0]?.seq;
+    const path='dialogs?id='+encodeURIComponent(id)+(older&&min!=null?'&before='+encodeURIComponent(min):'');
+    const data=await api(path);
+    if(!Array.isArray(data.rows))throw new Error('Сервер вернул неполную историю.');
+    const old=older?target.rows:[];
+    target.rows=[...new Map([...data.rows,...old].map(row=>[String(row.seq),row])).values()].sort((a,b)=>Number(a.seq)-Number(b.seq));
+    target.more=data.more===true;
+  }catch(err){target.error=err.message;}
+  finally{
+    target.loading=false;
+    const current=$('#history');
+    if(current&&app.history===target){current.innerHTML=historyView();current.scrollTop=older?current.scrollHeight-prevHeight+prevTop:current.scrollHeight;}
+  }
+}
+async function chooseUser(id){
+  if(!app.users.some(user=>userKey(user)===id))return;
+  app.user=id;app.history={id,rows:[],more:false,loading:false,error:''};
+  if(app.page!=='dialogs'){app.page='dialogs';scrollTo(0,0);}
+  render();await fetchHistory(id);
+}
+function openModal(title,content,options={}){
+  const modal=$('#modal');
+  modal.innerHTML='<header class="modal-head"><h2 id="modal-title">'+esc(title)+'</h2>'+action('','close',{glyph:'close',type:'icon-only',label:'Закрыть'})+'</header>'+content;
+  if(!modal.open)modal.showModal();
+  showAvatars(modal);
+  if(options.focus)modal.querySelector(options.focus)?.focus();
+}
+function modalButtons(label){return '<footer class="modal-foot">'+action('Отмена','close')+'<button type="submit" class="button primary">'+label+'</button></footer>';}
+function field(label,name,value='',options={}){
+  const {type='text',required=false,readonly=false,extra=''}=options;
+  return '<label>'+label+'<input class="field" type="'+type+'" name="'+name+'" value="'+esc(value)+'"'+(required?' required':'')+(readonly?' readonly':'')+extra+'></label>';
+}
+function notes(label,name,value='',extra=''){return '<label>'+label+'<textarea class="field" name="'+name+'" '+extra+'>'+esc(value)+'</textarea></label>';}
+const linkFields=[['payment','Ссылка на оплату'],['contact','Ссылка для связи'],['image','Изображение Ядра']];
+async function editLinks(){
+  const title='Другие ссылки';
+  openModal(title,'<div class="form" data-links-loading><p class="muted" role="status">Загрузка…</p></div>');
+  const loading=$('[data-links-loading]');
+  try{
+    const {links}=await api('links');
+    if(!links||typeof links.payment!=='string')throw new Error('Сервер вернул неполные настройки.');
+    if(!loading.isConnected||!$('#modal').open)return;
+    const inputs=linkFields.map(([key,label])=>field(label,key,links[key],{type:'url',required:key==='payment',extra:' maxlength="2048" placeholder="https://…"'})).join('');
+    const video=field('Telegram file_id видеокружка','video',links.video,{extra:' maxlength="512" spellcheck="false" autocomplete="off"'});
+    openModal(title,'<form data-form="links"><div class="form">'+inputs+video+'<p class="muted">Оплата обязательна. Остальные поля можно оставить пустыми. Для кружка нужен file_id, полученный этим ботом.</p><p class="error" role="alert"></p></div>'+modalButtons('Сохранить ссылки')+'</form>',{focus:'input[name="payment"]'});
+  }catch(error){
+    if(loading.isConnected&&$('#modal').open)loading.innerHTML='<p class="error" role="alert">'+esc(error.message)+'</p><div>'+action('Попробовать ещё раз','links',{glyph:'refresh'})+'</div>';
+  }
+}
+async function saveLinks(form,data){
+  const links={payment:data.payment.trim(),contact:data.contact.trim(),image:data.image.trim(),video:data.video.trim()};
+  for(const [key,label] of linkFields){
+    if((key==='payment'||links[key])&&!isZoom(links[key]))throw new Error('Поле «'+label+'» принимает HTTPS-ссылку.');
+  }
+  if(links.video&&!/^[\w-]{12,512}$/.test(links.video))throw new Error('Проверь Telegram file_id видеокружка.');
+  const result=await api('links','PUT',links);
+  if(!result.links)throw new Error('Сервер не подтвердил сохранение.');
+  if(form.isConnected)$('#modal').close();
+  toast('Ссылки сохранены');
+}
+function editEvent(id){
+  const event=app.events.find(item=>String(item.id)===id)||{};
+  const saved=Boolean(event.id);
+  const cover=event.image||'';
+  const controls='<div class="form">'+field('Название','title',event.title,{required:true,extra:' maxlength="200"'})+field('Код встречи','id',event.id,{required:true,readonly:saved,extra:' pattern="[A-Za-z0-9_\\-]{1,36}" title="Используй латиницу, цифры, дефис или подчёркивание"'})+'<div class="form-grid">'+field('Начало по Москве','date',dateInput(event.date),{type:'datetime-local',required:true})+field('Длительность, минут','durationMinutes',event.durationMinutes||60,{type:'number',required:true,extra:' min="1" max="1440"'})+'</div>'+field('Имя спикера','speaker',event.speaker,{extra:' maxlength="160"'})+notes('О спикере','bio',event.bio,'maxlength="2500"')+notes('Описание встречи','description',event.description,'maxlength="5000"')+field('Ссылка на Zoom','zoom',event.zoom,{type:'url',extra:' placeholder="https://…"'})+(cover?'<div class="event">'+image(cover,'','event-image')+'<span class="muted">Текущая обложка</span></div>':'')+field('Ссылка на новую обложку','imageUrl')+'<label>Или загрузить JPEG, PNG или WebP до 600 КиБ<input class="field" type="file" name="imageFile" accept="image/jpeg,image/png,image/webp"></label><label class="check"><input type="checkbox" name="waitlist"'+(event.waitlist?' checked':'')+'> Включить лист ожидания</label><p class="error" role="alert"></p></div>';
+  openModal(saved?'Редактировать встречу':'Новая встреча','<form data-form="event" data-value="'+esc(event.id||'')+'">'+controls+modalButtons('Сохранить')+'</form>',{focus:'input[name="title"]'});
+}
+const answerLabels={project:'Проект',issue:'Задача',help:'Как помочь',name:'Имя',role:'Роль',company:'Компания',bio:'О себе',goals:'Цели',request:'Запрос'};
+function textValue(value){if(value==null||value==='')return '—';return typeof value==='object'?JSON.stringify(value,null,2):String(value);}
+function listPairs(pairs,className=''){return '<dl'+(className?' class="'+className+'"':'')+'>'+pairs.map(([label,value])=>'<dt>'+esc(label)+'</dt><dd>'+esc(textValue(value))+'</dd>').join('')+'</dl>';}
+function answers(value){
+  if(typeof value==='string')try{value=JSON.parse(value);}catch{}
+  if(Array.isArray(value))return listPairs(value.map((item,index)=>item&&typeof item==='object'&&'answer' in item?[item.question||item.label||'Ответ '+(index+1),item.answer]:['Ответ '+(index+1),item]),'answer-list');
+  if(value&&typeof value==='object')return Object.keys(value).length?listPairs(Object.entries(value).map(([key,v])=>[Object.hasOwn(answerLabels,key)?answerLabels[key]:key,v]),'answer-list'):'<p class="muted">Ответов пока нет.</p>';
+  return value?'<pre>'+esc(textValue(value))+'</pre>':'<p class="muted">Ответов пока нет.</p>';
+}
+function userDetail(id){
+  const user=app.users.find(item=>userKey(item)===id);if(!user)return;
+  const delivery=user.blocked==null?labels.unknown:joined(user.blocked)?labels.blocked:labels.active;
+  const about=listPairs([['Telegram ID',user.id],['Имя',user.name],['Username',user.username?handleOf(user):'—'],['О себе',user.bio],['Доставка',delivery],['Последняя активность',when(user.last_active)]]);
+  const progress=listPairs(steps.slice(1).map(([key,label])=>[label,joined(user[key])?'Да':'—']));
+  const link=user.username&&/^\w{1,32}$/.test(String(user.username).replace(/^@/,''))?'<a class="button small" target="_blank" rel="noopener noreferrer" href="https://t.me/'+esc(String(user.username).replace(/^@/,''))+'">Профиль в Telegram</a>':'';
+  const convo=action('Диалог','select-user',{type:'small',value:id});
+  const status='<label>Этап<select name="stage" class="field">'+steps.map(([,label],i)=>'<option value="'+i+'"'+(stage(user)===i?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+  openModal('Данные пользователя','<form data-form="stage" data-value="'+esc(id)+'"><div class="detail">'+person(user,true)+'<div class="actions">'+convo+link+'</div>'+about+'<h3>Ответы анкеты</h3>'+answers(user.answers)+'<h3>Отметки этапов</h3>'+progress+'</div><div class="form">'+status+'<p class="error" role="alert"></p></div>'+modalButtons('Сохранить этап')+'</form>');
+}
+function paid(){openModal('Импорт оплат','<form data-form="paid"><div class="form"><p class="muted">Вставь Telegram username оплативших пользователей через запятую, пробел или с новой строки.</p>'+notes('Username','usernames','','required placeholder="@username" rows="6"')+'<p class="error" role="alert"></p><p class="result" aria-live="polite"></p></div>'+modalButtons('Импортировать')+'</form>',{focus:'textarea'});}
+async function clipboard(text){
+  try{await navigator.clipboard.writeText(text);}catch{
+    const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();let copied=false;try{copied=document.execCommand('copy');}finally{area.remove();}if(!copied)throw new Error('Не удалось скопировать: '+text);
+  }
+  toast('Идентификатор скопирован');
+}
+async function media(button,ref){
+  const id=app.user,attachment=button.closest('.attachment');if(!id||!attachment)return;
+  button.disabled=true;
+  try {
+    const response=await request('media?id='+encodeURIComponent(id)+'&ref='+encodeURIComponent(ref));
+    const blob=await response.blob();
+    if(!attachment.isConnected)return;
+    const src=URL.createObjectURL(blob);
+    const type=blob.type.split(';')[0];
+    if(/^audio\//.test(type)||/^video\//.test(type)){
+      const player=document.createElement(type.startsWith('audio/')?'audio':'video');player.src=src;player.controls=true;attachment.replaceChildren(player);
+    }else if(/^image\/(?:png|jpeg|webp|gif|avif)$/.test(type)){
+      const preview=new Image();preview.src=src;preview.alt='Вложение';attachment.replaceChildren(preview);
+    }else{
+      const link=document.createElement('a');link.href=src;link.download='telegram-'+ref.replace(/[^a-z0-9_-]+/gi,'_');link.className='button small';link.textContent='Скачать вложение';attachment.replaceChildren(link);
+    }
+  }catch(error){toast(error.message);button.disabled=false;}
+}
+const readDataUrl = file => new Promise((resolve,reject)=>{
+  const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file);
+});
+async function saveEvent(form,data){
+  const id=String(data.id||'').trim();
+  const current=app.events.find(event=>String(event.id)===form.dataset.value);
+  if(!/^[A-Za-z0-9_-]{1,36}$/.test(id)||!current&&app.events.some(event=>String(event.id)===id))throw new Error('Введи уникальный код из латинских букв, цифр, дефисов или подчёркиваний.');
+  const title=String(data.title||'').trim();if(!title)throw new Error('Введи название встречи.');
+  const date=new Date(data.date+':00+03:00');if(!Number.isFinite(+date))throw new Error('Укажи дату и время по Москве.');
+  const zoom=String(data.zoom||'').trim();if(zoom&&!isZoom(zoom))throw new Error('Ссылка на Zoom должна начинаться с https://.');
+  const file=data.imageFile;
+  let image=String(data.imageUrl||'').trim()||current?.image||'';
+  if(data.imageUrl&&!safeUrl(image,true))throw new Error('Проверь ссылку на изображение.');
+  if(file?.size){if(file.size>614400||!/^image\/(?:png|jpeg|webp)$/.test(file.type))throw new Error('Выбери JPEG, PNG или WebP до 600 КиБ.');image=await readDataUrl(file);}
+  const item={...current,id,title,date:date.toISOString(),speaker:String(data.speaker||'').trim(),bio:String(data.bio||'').trim(),description:String(data.description||'').trim(),image,zoom,durationMinutes:Number(data.durationMinutes),waitlist:Boolean(data.waitlist)};
+  const result=await api('events','PUT',item);
+  if(!result.event)throw new Error('Сервер не подтвердил сохранение.');
+  app.events=[...app.events.filter(event=>String(event.id)!==id),result.event];
+  $('#modal').close();render();toast('Встреча сохранена');
+}
+async function saveStage(form,data){
+  const id=form.dataset.value;
+  const previous=app.users.find(user=>userKey(user)===id);
+  const result=await api('users','POST',{id:previous?.id??id,stage:Number(data.stage)});
+  if(!result.user)throw new Error('Сервер не подтвердил сохранение.');
+  app.users=app.users.map(user=>userKey(user)===id?{...user,...result.user}:user);
+  $('#modal').close();render();toast('Этап сохранён');
+}
+async function importPaid(form,data){
+  const names=[...new Set(String(data.usernames||'').trim().split(/[\s,;]+/).filter(Boolean).map(name=>name.startsWith('@')?name.slice(1).toLowerCase():name.toLowerCase()))];
+  if(!names.length)throw new Error('Добавь хотя бы один username.');
+  const result=await api('paid','POST',{usernames:names});
+  const fields={matched:'Обновлены',already:'Уже в Ядре',ambiguous:'Несколько совпадений',missing:'Не найдены',invalid:'Неверный формат'};
+  form.querySelector('.result').textContent=Object.entries(fields).filter(([key])=>Array.isArray(result[key])&&result[key].length).map(([key,name])=>name+' · '+result[key].map(item=>'@'+String(item).replace(/^@/,'')).join(', ')).join('\n')||'Совпадений нет.';
+  await load('users',true);
+}
+const saves={event:saveEvent,stage:saveStage,paid:importPaid,links:saveLinks};
+async function navigate(page){
+  if(!menu.some(([key])=>key===page))return;
+  app.page=page;render();scrollTo(0,0);
+  await load(page==='events'?'events':'users');
+}
+const actions={
+  nav:navigate,
+  'sign-in':startLogin,
+  'sign-out':signOut,
+  reload:async()=>{await load(app.page==='events'?'events':'users',true);if(app.page==='dialogs'&&selected())await chooseUser(app.user);},
+  'edit-event':editEvent,
+  links:editLinks,
+  'user-tab':value=>{if(value==='list'||value==='conversion'){app.userTab=value;render();}},
+  'user-detail':userDetail,
+  'select-user':id=>{if($('#modal').open)$('#modal').close();return chooseUser(id);},
+  older:()=>fetchHistory(app.user,true),
+  close:()=>$('#modal').close(),
+  paid,
+  copy:clipboard,
+  media:(ref,button)=>media(button,ref),
+};
+document.addEventListener('click',async event=>{
+  const button=event.target.closest('button[data-action]');if(!button)return;
+  const run=actions[button.dataset.action];if(!run)return;
+  try{await run(button.dataset.value||'',button);}catch(error){toast(error.message);}
+});
+document.addEventListener('submit',async event=>{
+  const form=event.target;
+  const save=saves[form.dataset.form];if(!save)return;
+  event.preventDefault();
+  const button=form.querySelector('button[type="submit"]');if(button.disabled)return;
+  const error=form.querySelector('.error');error.textContent='';button.disabled=true;
+  try{await save(form,Object.fromEntries(new FormData(form)));}catch(err){error.textContent=err.message;}
+  finally{button.disabled=false;}
+});
+document.addEventListener('input',event=>{
+  const el=event.target;
+  if(el.id==='user-search'){
+    app.query=el.value;const box=$('#user-table');box.innerHTML=userRows();showAvatars(box);
+  }else if(el.id==='dialog-search'){
+    app.dialogQuery=el.value;const box=$('#dialog-users');box.innerHTML=dialogUsers();showAvatars(box);
+  }
+});
+document.addEventListener('change',event=>{
+  if(event.target.id==='user-sort'){app.sort=event.target.value;const box=$('#user-table');box.innerHTML=userRows();showAvatars(box);}
+});
+document.addEventListener('error',event=>{
+  if(event.target.matches?.('img[data-fallback]'))event.target.replaceWith(document.createTextNode(event.target.dataset.fallback));
+},true);
+function resumeLogin(){
+  if(document.hidden)return;
+  if(login.authenticated)auth('status').then(result=>{
+    if(login.authenticated&&result.status!=='authenticated')showLogin('Сессия завершена. Войди ещё раз.');
+  }).catch(()=>{});
+  else schedulePoll(0);
+}
+if(loginChannel)loginChannel.onmessage=event=>{if(event.data==='logout')showLogin('Сессия завершена. Войди ещё раз.');};
+document.addEventListener('visibilitychange',resumeLogin);
+window.addEventListener('pageshow',event=>{if(event.persisted)resumeLogin();});
+auth('status').then(loginResult).catch(error=>showLogin(error.message));
+</script>
+</body>
+</html>

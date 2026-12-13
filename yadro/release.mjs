@@ -1,0 +1,132 @@
+// The standalone CMO Worker includes production modules maintained outside this checkout.
+// Assemble only from its deployed multipart artifact; never publish the historical worker.js alone.
+import {createHash} from 'node:crypto';
+import {mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile} from 'node:fs/promises';
+import {dirname, join, relative, resolve} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {build} from 'esbuild';
+
+const root=fileURLToPath(new URL('../',import.meta.url));
+const source=join(root,'yadro');
+const dir=join(root,'.wrangler','yadro-release');
+const account='db4d58ea02f7b78479cf98f3a55f0dd4';
+const endpoint='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/cmo-razbory';
+const owned={'admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
+const sha=value=>createHash('sha256').update(value).digest('hex');
+
+export async function multipart(bytes){
+  const first=bytes.subarray(0,bytes.indexOf('\r\n')).toString('utf8');
+  if(!/^--[a-zA-Z0-9._-]{1,128}$/.test(first))throw Error('Expected a multipart Worker export.');
+  const form=await new Response(bytes,{headers:{'Content-Type':'multipart/form-data; boundary='+first.slice(2)}}).formData();
+  const files=new Map();
+  for(const [name,value] of form){
+    if(name==='metadata')continue;
+    if(files.has(name)||!name.split('/').every(part=>/^[\w.-]+$/.test(part)&&!['.','..'].includes(part))||!/[.](js|mjs|html|txt|wasm)$/.test(name)){
+      throw Error('Unsupported or duplicate Worker module name. Review the current release configuration.');
+    }
+    const body=typeof value==='string'?Buffer.from(value):Buffer.from(await value.arrayBuffer());
+    files.set(name,body);
+  }
+  return files;
+}
+function once(text,find){
+  if(text.split(find).length!==2)throw Error('Missing or duplicated production integration point: '+find);
+}
+export function attachHooks(files){
+  for(const required of ['worker.js','ai-sprint-integration.js','owner-screen.html']){
+    if(!files.has(required))throw Error('Production module missing: '+required);
+  }
+  const main=files.get('worker.js').toString('utf8');
+  for(const hook of ['adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)','runOwnerReminders(event,env,ownerDeliver)','await crmInbound(env,update)','crmAdminCommand(env,update,WORKER_URL)']){
+    once(main,hook);
+  }
+  if(!files.get('ai-sprint-integration.js').includes('AiSprintState')||!files.get('ai-sprint-integration.js').includes('crmFetch'))throw Error('AI Sprint / CRM integration missing from the deployed baseline.');
+  const login='if(verified&&await browserAdminUpdate(update,env))return new Response("OK");';
+  const imported='import {browserAdminUpdate} from "./admin-login.mjs";';
+  if(main.includes(login)){
+    once(main,login);once(main,imported);
+    if(main.indexOf(login)>main.indexOf('await crmInbound(env,update)'))throw Error('Browser login must run before CRM journaling.');
+    return;
+  }
+  const marker='if(verified){try{await crmInbound(env,update);';
+  once(main,marker);
+  if(main.includes('browserAdminUpdate'))throw Error('Unrecognized browser login integration.');
+  files.set('worker.js',Buffer.from(imported+'\n'+main.replace(marker,login+'\n    '+marker)));
+}
+async function checkLegacyTree(){
+  const baseline=JSON.parse(await readFile(join(source,'legacy-source.json'),'utf8'));
+  for(const [file,expected] of Object.entries(baseline)){
+    if(sha(await readFile(join(root,file)))!==expected)throw Error('Historical source changed: '+file+'. Reconcile it with the deployed Worker before releasing; an overlay would omit this edit.');
+  }
+}
+async function cf(suffix){
+  if(!process.env.CLOUDFLARE_API_TOKEN)throw Error('Reading the live cmo-razbory baseline requires CLOUDFLARE_API_TOKEN.');
+  const r=await fetch(endpoint+suffix,{headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN}});
+  if(!r.ok)throw Error('Cloudflare '+suffix+' returned '+r.status);
+  return r;
+}
+async function currentVersion(){
+  const {result}=await (await cf('/deployments')).json();
+  const versions=result?.deployments?.[0]?.versions;
+  if(versions?.length!==1||versions[0].percentage!==100)throw Error('A split/unknown deployment cannot be used as the release baseline.');
+  const version=versions[0].version_id;
+  const {result:latest}=await (await cf('/versions?per_page=1')).json();
+  if(latest?.items?.[0]?.id!==version)throw Error('The most recently uploaded version differs from the active deployment. Reconcile them before building.');
+  return version;
+}
+async function checkBindings(){
+  const {result}=await (await cf('/settings')).json();
+  const expected={
+    KV:['kv_namespace','namespace_id','1d4173c9a3d54841a6a1b5bc4ee44729'],
+    AI_SPRINT_MEDIA:['kv_namespace','namespace_id','5c2849801d4b45c2b65d7fe4a0be77c3'],
+    AI_SPRINT_STATE:['durable_object_namespace','class_name','AiSprintState'],
+    INBOX:['service','service','tasktracker'],
+    YADRO_REVIEW_DB:['d1','id','6a616783-e937-4284-add2-2090c4e0b742'],
+    YADRO_REVIEW_AI:['ai']
+  };
+  for(const b of result.bindings){
+    if(['secret_text','plain_text'].includes(b.type))continue;
+    const def=expected[b.name];
+    if(!def||def[0]!==b.type||(def[1]&&b[def[1]]!==def[2]))throw Error('Binding drift: '+b.name+'. Update wrangler.toml before release.');
+    delete expected[b.name];
+  }
+  if(Object.keys(expected).length)throw Error('A required production binding is missing.');
+  if(result.compatibility_date!=='2024-01-01'||result.compatibility_flags?.length)throw Error('Compatibility settings changed; reconcile wrangler.toml.');
+  const {result:schedules}=await (await cf('/schedules')).json();
+  const actual=schedules.schedules.map(s=>s.cron).sort();
+  if(JSON.stringify(actual)!==JSON.stringify(['* * * * *','*/5 * * * *','0 9 * * 1,5'].sort()))throw Error('Cron schedules changed; reconcile wrangler.toml.');
+}
+export async function prepare(snapshotFile,output){
+  await checkLegacyTree();
+  if(snapshotFile&&(!output||resolve(output)===dir))throw Error('Use --out with an offline test snapshot, separate from the live release directory.');
+  const version=snapshotFile?null:await currentVersion();
+  if(!snapshotFile)await checkBindings();
+  const bytes=snapshotFile?await readFile(snapshotFile):Buffer.from(await (await cf('/content/v2')).arrayBuffer());
+  const files=await multipart(bytes);
+  attachHooks(files);
+  for(const [name,file] of Object.entries(owned))files.set(name,await readFile(join(source,file)));
+  const renderer='function image(value,fallback,type){';
+  const admin=files.get('admin-v2.html').toString('utf8');
+  once(admin,renderer);
+  const pictures=JSON.parse(await readFile(join(source,'owner-preview','pictures.json'),'utf8'));
+  files.set('admin-v2.html',Buffer.from(admin.replace(renderer,()=> 'const crmCovers='+JSON.stringify(pictures)+';\n'+renderer+'if(value?.startsWith("/official-media/")&&crmCovers[value.split("/").pop()])value="data:image/jpeg;base64,"+crmCovers[value.split("/").pop()];')));
+  const owner=await build({absWorkingDir:join(source,'owner-preview'),entryPoints:['test.js'],bundle:true,format:'esm',platform:'browser',write:false,
+    plugins:[{name:'shared-crm-history',setup(builder){builder.onResolve({filter:/^\.\.\/crm-history\.mjs$/},()=>({path:'./crm-history.mjs',external:true}));}}]});
+  files.set('yadro-owner.mjs',Buffer.from(owner.outputFiles[0].contents));
+  if(version&&await currentVersion()!==version)throw Error('Production changed while assembling. Repeat the build against the current version.');
+  const target=resolve(output||dir);
+  await mkdir(dirname(target),{recursive:true});
+  const staging=await mkdtemp(join(dirname(target),'.yadro-build-'));
+  try{
+    for(const [name,body] of files){const dest=join(staging,name);await mkdir(dirname(dest),{recursive:true});await writeFile(dest,body,{mode:0o600});}
+    // An offline output directory must be new or an earlier build of this script.
+    if(target!==dir){const existing=await readdir(target).catch(e=>{if(e.code==='ENOENT')return [];throw e;});if(existing.length)throw Error('Choose a new, empty offline output directory.');}
+    await rm(target,{recursive:true,force:true});await rename(staging,target);
+  }finally{await rm(staging,{recursive:true,force:true});}
+  console.log('Assembled '+files.size+' modules in '+relative(root,target)+(version?' from active version '+version:' for offline verification'));
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+  const args=process.argv.slice(2);
+  if(args.length&&!(args.length===4&&args[0]==='--snapshot'&&args[2]==='--out'))throw Error('Usage: node yadro/release.mjs [--snapshot FILE --out NEW_DIR]');
+  await prepare(args[1],args[3]);
+}
