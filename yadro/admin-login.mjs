@@ -98,10 +98,11 @@ export async function browserAdminAuthRoute(request,env,route) {
 }
 async function telegram(env,method,args) {
   const res=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN+'/'+method,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'error'
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args),signal:AbortSignal.timeout(7000),redirect:'manual'
   });
+  if(!res.ok)throw new Error('Telegram admin login delivery failed.');
   const data=await res.json();
-  if(!res.ok||!data.ok)throw new Error('Telegram admin login delivery failed.');
+  if(!data.ok)throw new Error('Telegram admin login delivery failed.');
 }
 
 // Call only after the Worker has verified Telegram's webhook secret.
