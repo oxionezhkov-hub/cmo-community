@@ -104,6 +104,7 @@ function fakeTelegram(t) {
   t.mock.method(globalThis,'fetch',async (target, options) => {
     const url = new URL(target instanceof Request ? target.url : target);
     assert.equal(url.host, 'api.telegram.org');
+    assert.equal(options.redirect, 'manual');
     const data = options?.body ? JSON.parse(options.body) : {};
     const method = url.pathname.split('/').at(-1);
     calls.push({ method, data });

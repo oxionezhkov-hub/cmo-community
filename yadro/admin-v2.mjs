@@ -214,8 +214,9 @@ async function dialogsAPI(request,db,url) {
 }
 async function telegram(env,method,args) {
   const response=await fetch('https://api.telegram.org/bot'+env.BOT_TOKEN+'/'+method,{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args),redirect:'error',signal:AbortSignal.timeout(10000)
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(args),redirect:'manual',signal:AbortSignal.timeout(10000)
   });
+  if(response.status>=300 && response.status<400)fail(502,'Telegram временно недоступен.');
   const result=await response.json();
   if(!response.ok||!result.ok) {
     if([400,403,404].includes(Number(result.error_code)))fail(404,'Файл недоступен.');
@@ -230,7 +231,7 @@ async function telegramFile(env,fileID) {
   const path=metadata.file_path;
   if(typeof path!=='string'||!path||path.startsWith('/')||path.split('/').some(part=>!part||part==='.'||part==='..'))fail(404,'Файл недоступен.');
   const target='https://api.telegram.org/file/bot'+env.BOT_TOKEN+'/'+path.split('/').map(encodeURIComponent).join('/');
-  const response=await fetch(target,{redirect:'error',signal:AbortSignal.timeout(25000)});
+  const response=await fetch(target,{redirect:'manual',signal:AbortSignal.timeout(25000)});
   if(!response.ok||!response.body)fail(response.status===404?404:502,'Не удалось получить файл Telegram.');
   return {response,path};
 }
