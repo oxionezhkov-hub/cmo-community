@@ -12,7 +12,7 @@ const dir=join(root,'.wrangler','yadro-release');
 const account='db4d58ea02f7b78479cf98f3a55f0dd4';
 const workersAPI='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
 const endpoint=workersAPI+'scripts/cmo-razbory';
-const owned={'admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
+const owned={'public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 
 export async function multipart(bytes){
@@ -51,7 +51,16 @@ export function attachHooks(files){
   for(const required of ['worker.js','ai-sprint-integration.js','owner-screen.html']){
     if(!files.has(required))throw Error('Production module missing: '+required);
   }
-  const main=files.get('worker.js').toString('utf8');
+  let main=files.get('worker.js').toString('utf8');
+  const ownerTimer='ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));';
+  const publicTimer='ctx.waitUntil(runPublicReminders(event,env,publicDeliver));';
+  const publicImports='import {runPublicReminders} from "./public-reminders.mjs";import {publicDeliver} from "./yadro-owner.mjs";';
+  once(main,ownerTimer);
+  if(!main.includes(publicTimer)){
+    if(main.includes(publicImports))throw Error('Partial public reminder integration.');
+    main=publicImports+'\n'+main.replace(ownerTimer,ownerTimer+publicTimer);
+    files.set('worker.js',Buffer.from(main));
+  }else{once(main,publicTimer);once(main,publicImports);}
   for(const hook of ['adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)','runOwnerReminders(event,env,ownerDeliver)','await crmInbound(env,update)','crmAdminCommand(env,update,WORKER_URL)']){
     once(main,hook);
   }
@@ -125,6 +134,8 @@ export async function prepare(snapshotFile,output){
   once(admin,renderer);
   const pictures=JSON.parse(await readFile(join(source,'owner-preview','pictures.json'),'utf8'));
   files.set('admin-v2.html',Buffer.from(admin.replace(renderer,()=> 'const crmCovers='+JSON.stringify(pictures)+';\n'+renderer+'if(value?.startsWith("/official-media/")&&crmCovers[value.split("/").pop()])value="data:image/jpeg;base64,"+crmCovers[value.split("/").pop()];')));
+  const reminders=await build({entryPoints:[join(source,'public-reminders.mjs')],bundle:true,format:'esm',platform:'browser',write:false});
+  files.set('public-reminders.mjs',Buffer.from(reminders.outputFiles[0].contents));
   const owner=await build({absWorkingDir:join(source,'owner-preview'),entryPoints:['test.js'],bundle:true,format:'esm',platform:'browser',write:false,
     plugins:[{name:'shared-crm-history',setup(builder){builder.onResolve({filter:/^\.\.\/crm-history\.mjs$/},()=>({path:'./crm-history.mjs',external:true}));}}]});
   files.set('yadro-owner.mjs',Buffer.from(owner.outputFiles[0].contents));

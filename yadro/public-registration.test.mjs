@@ -1,0 +1,122 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {ownerUpdate, publicDeliver} from './owner-preview/test.js';
+import {telegramParts} from './owner-preview/transport.js';
+
+function setup(t) {
+  const local=new DatabaseSync(':memory:');
+  for(const name of ['0001_owner_preview','0002_crm','0005_public_registration','0006_public_reminders'])
+    local.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
+  const all=[],kv=new Map();let seq=40;
+  const db={prepare(sql){
+    const query=local.prepare(sql);
+    const bind=(...args)=>({
+      first:async()=>query.get(...args)||null,
+      all:async()=>({results:query.all(...args)}),
+      run:()=>({meta:query.run(...args)}),
+    });
+    return {...bind(),bind};
+  },batch:async(list)=>{
+    local.exec('BEGIN');try{const result=list.map(q=>q.run());local.exec('COMMIT');return result;}catch(e){local.exec('ROLLBACK');throw e;}
+  }};
+  const env={BOT_TOKEN:'dummy',ADMIN_ID:'100',YADRO_REVIEW_DB:db,
+    KV:{get:async k=>kv.get(k)||null},YADRO_REVIEW_AI:{run:async()=>({text:'Распознанный проект'})}};
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(String(url).includes('/file/bot'))return new Response(new Uint8Array([1,2]));
+    const method=String(url).split('/').pop();
+    const data=options.body instanceof FormData?Object.fromEntries(options.body):JSON.parse(options.body);
+    if(typeof data.reply_markup==='string')data.reply_markup=JSON.parse(data.reply_markup);
+    const id=data.message_id||++seq;
+    all.push({method,...data,message_id:id});
+    return Response.json({ok:true,result:method==='getFile'?{file_path:'voice/mock.ogg'}:{message_id:id}});
+  });
+  const put=(id,offset,patch={})=>local.prepare('INSERT OR REPLACE INTO crm_events VALUES(?,?)').run(id,JSON.stringify({
+    id,date:new Date(Date.now()+offset*86400000).toISOString(),title:'Встреча '+id+' &<',speaker:'Спикер',description:'Практика',zoom:'https://zoom.us/test',...patch
+  }));
+  put('assistant-dec20',7);put('next',9,{zoom:'https://zoom.us/j/987654321'});put('third',12);put('fourth',30);put('past',-4);put('draft',5,{draft:true});
+  const booking=(id,eid)=>local.prepare('SELECT * FROM yadro_public_bookings WHERE user_id=? AND event_id=?').get(String(id),eid);
+  const state=id=>JSON.parse(local.prepare('SELECT body FROM yadro_public_state WHERE user_id=?').get(String(id)).body);
+  const last=id=>all.filter(x=>['sendMessage','sendPhoto','editMessageText','sendDocument'].includes(x.method)&&String(x.chat_id)===String(id)).at(-1);
+  const markup=(id,label)=>last(id).reply_markup?.inline_keyboard.flat().find(b=>b.text===label);
+  const message=(id,text,extra={})=>({update_id:++seq,message:{message_id:seq,chat:{id,type:'private'},from:{id,first_name:'Иван'},text,...extra}});
+  const send=(id,text,extra)=>ownerUpdate(message(id,text,extra),env);
+  const callback=(id,data,messageId=last(id)?.message_id)=>({update_id:++seq,callback_query:{id:String(seq),from:{id},data,message:{chat:{id,type:'private'},message_id:messageId}}});
+  const click=(id,label)=>{const b=markup(id,label);assert.ok(b?.callback_data,label);return ownerUpdate(callback(id,b.callback_data),env);};
+  return {local,all,env,kv,put,booking,state,last,markup,message,send,callback,click};
+}
+test('both public links share one registration; catalog edits its original message and preserves the snapshot',async t=>{
+  const x=setup(t),id=101,id2=102;
+  await x.send(id,'/start yadro_events');
+  const initial=x.last(id);
+  assert.match(initial.text,/assistant-dec20/);assert.doesNotMatch(initial.text,/fourth|draft|past/);
+  assert.equal(x.markup(id,'Личный кабинет').web_app.url,'https://cmo-razbory.oxion-ezhkov.workers.dev/app');
+  x.put('new-first',1);
+  await x.click(id,'Хочу записаться');
+  const chosen=x.last(id);assert.equal(chosen.method,'editMessageText');assert.equal(chosen.message_id,initial.message_id);
+  assert.match(chosen.text,/На какую встречу хочешь записаться/);assert.doesNotMatch(chosen.text,/new-first/);
+  await x.click(id,chosen.reply_markup.inline_keyboard[0][0].text);
+  const direct='/start yadro_event_assistant-dec20';
+  await x.send(id2,direct);
+  assert.equal(x.last(id).caption,x.last(id2).caption);
+  assert.match(x.last(id).caption,/Встреча assistant-dec20 &amp;&lt;/);
+  await x.click(id,'Да, смогу');await x.click(id,'Прийти на встречу гостем');
+  assert.match(x.last(id).text,/Проект \(1 из 3\)/);
+  assert.equal(await x.send(id2,'Чужой ответ'),false);
+  assert.equal(await x.send(id,'/start mod_seo'),false);assert.equal(await x.send(id,'Ответ в другой сценарий'),false);
+  assert.equal(x.state(id).flow.profile.project,'');
+  await x.send(id,direct);await x.click(id,'Да, смогу');await x.click(id,'Прийти на встречу гостем');
+  await x.send(id,undefined,{voice:{file_id:'voice',duration:2,file_size:1000}});
+  await x.send(id,'Задача');const lastInput=x.message(id,'Помощь');await ownerUpdate(lastInput,x.env);
+  const confirmation=x.last(id);
+  assert.match(confirmation.caption,/Твоя запись подтверждена/);
+  assert.match(confirmation.caption,/Google Календарь/);assert.match(confirmation.caption,/Apple Календарь/);
+  assert.match(confirmation.caption,/Ссылка на Zoom появится/);assert.doesNotMatch(confirmation.caption,/zoom\.us\/test/);
+  assert.equal(x.state(id).flow.profile.project,'Распознанный проект');
+  const b=x.booking(id,'assistant-dec20');assert.equal(b.kind,'guest');assert.equal(b.status,'registered');
+  assert.equal(x.booking(id2,'assistant-dec20'),undefined);
+  await ownerUpdate(lastInput,x.env);assert.equal(x.last(id),confirmation);
+  assert.equal(await publicDeliver(x.env,'five','assistant-dec20',id,b.registered_at),true);
+  assert.doesNotMatch(x.last(id).text,/zoom\.us\/test|Подключайся/);
+  const cancel=confirmation.reply_markup.inline_keyboard[1][0].callback_data;
+  await ownerUpdate(x.callback(id2,cancel),x.env);assert.equal(x.booking(id,'assistant-dec20').status,'registered');
+  await ownerUpdate(x.callback(id,cancel),x.env);assert.equal(x.booking(id,'assistant-dec20').status,'cancelled');
+  assert.equal(await publicDeliver(x.env,'morning','assistant-dec20',id,b.registered_at),false);
+  await x.send(id,direct);await x.click(id,'Да, смогу');await x.click(id,'Прийти на встречу гостем');
+  await x.click(id,'Всё верно');const renewed=x.booking(id,'assistant-dec20');assert.notEqual(renewed.registered_at,b.registered_at);
+  await ownerUpdate(x.callback(id,cancel),x.env);assert.equal(x.booking(id,'assistant-dec20').status,'registered');
+  x.put('assistant-dec20',-1);
+  const correctCancel=x.last(id).reply_markup.inline_keyboard[1][0].callback_data;
+  await ownerUpdate(x.callback(id,correctCancel),x.env);assert.equal(x.booking(id,'assistant-dec20').status,'registered');
+  assert.match(x.last(id).text,/Встреча уже началась/);
+  await publicDeliver(x.env,'after','assistant-dec20',id,renewed.registered_at);
+  assert.equal(x.booking(id,'assistant-dec20').status,'registered');
+  assert.match(x.last(id).text,/Встреча завершилась/);
+  await x.click(id,'Записаться на другую встречу');assert.match(x.last(id).text,/Ближайшие встречи/);
+});
+test('confirmed guest attendance restricts future registration; active residents book, checkout notifies owner on issuance',async t=>{
+  const x=setup(t),id=110,direct='/start yadro_event_next';
+  await x.send(id,direct);
+  x.local.prepare("INSERT INTO yadro_public_bookings VALUES(?,?,'attended','guest',?)").run(String(id),'past',new Date(Date.now()-10*86400000).toISOString());
+  await x.click(id,'Да, смогу');assert.match(x.last(id).caption,/Ты уже был гостем/);
+  await x.click(id,'Вступить в CMO Ядро');assert.equal(x.last(100),undefined);
+  await x.click(id,'Перейти к оплате');assert.match(x.last(id).caption,/5 000/);assert.match(x.last(100).text,/Telegram ID 110/);
+  x.kv.set('user:'+id,{approved:true,email:'user@cmo.pro'});
+  await x.send(id,direct);await x.click(id,'Да, смогу');
+  for(const text of ['Проект','Запрос','Помощь'])await x.send(id,text);
+  assert.equal(x.booking(id,'next').kind,'member');
+  assert.match(x.last(id).caption,/zoom\.us\/j\/987654321/);
+  await x.send(id,'/start yadro_event_third');await x.click(id,'Да, смогу');await x.click(id,'Всё верно');
+  assert.equal(x.booking(id,'third').status,'registered');
+  assert.equal(await x.send(id,'/start yadro_test'),false);
+  await x.send(id,'/start yadro_event_draft');assert.match(x.last(id).text,/Запись на эту встречу закрыта/);
+  assert.equal(x.local.prepare('SELECT COUNT(*) AS n FROM owner_state').get().n,0);
+});
+test('long Telegram paragraphs retain HTML escaping, formatting and valid UTF-16 boundaries',()=>{
+  const text='Ядро &amp;&lt; 🎙'.repeat(450);
+  const chunks=telegramParts('<b>'+text+'</b>');
+  assert.ok(chunks.length>1);
+  assert.equal(chunks.map(x=>x.slice(3,-4)).join(''),text);
+  assert.ok(chunks.every(x=>x.startsWith('<b>')&&x.endsWith('</b>')));
+});

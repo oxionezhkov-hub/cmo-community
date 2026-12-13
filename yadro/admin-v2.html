@@ -7,6 +7,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' https: data: blob:; media-src blob:; base-uri 'none'; form-action 'none'">
 <title>Управление Ядром</title>
 <style>
+.event-actions{justify-content:flex-end}
+@media(max-width:545px){.compact-table td.event-actions-cell{grid-column:1/-1}}
 :root{color-scheme:light;--surface:#fff;--bg:#f8f6f5;--ink:#221c1a;--muted:#6d625d;--line:#e9e0db;--accent:#bb331d;--accent-bg:#fff0eb;--good:#1a6750;--good-bg:#ebf7f0;--warn:#7c4c16;--warn-bg:#fff4db;--radius:15px;--nav:203px;font:15px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *,*::before,*::after{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.55}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}.layout{display:grid;grid-template-columns:var(--nav) minmax(0,1fr);min-height:100dvh}.sidebar{background:var(--surface);border-right:1px solid var(--line);padding:24px 12px}.nav{position:sticky;top:24px;display:grid;gap:6px}.nav button{display:flex;align-items:center;gap:10px;text-align:left;border:0;border-radius:10px;background:transparent;padding:11px 12px;color:var(--muted);font-weight:620}.nav button:hover,.tab:hover,.user-row:hover{background:#f8f4f1}.nav button[aria-current=page]{background:var(--accent-bg);color:var(--accent)}.icon{width:18px;height:18px;vertical-align:middle;flex:none;stroke-width:1.75}.main{width:min(1360px,100%);margin:0 auto;padding:34px clamp(18px,4vw,48px) 48px;min-width:0}.page-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 22px}h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,3vw,34px);font-weight:700;letter-spacing:-.046em}h2{font-size:21px;letter-spacing:-.03em}h3{font-size:15px}.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:39px;border:1px solid var(--line);background:var(--surface);text-decoration:none;border-radius:9px;padding:8px 13px;font-weight:650;font-size:14px;white-space:nowrap}.button:hover{border-color:#d6ada0;background:#fff9f6}.button.primary{color:#fff;border-color:transparent;background:linear-gradient(115deg,#ab2817,#ba391a 58%,#b94616)}.button.primary:hover{background:#a62e17}.button.small{font-size:13px;min-height:33px;padding:5px 9px}.button.icon-only{width:36px;padding:7px}.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);min-width:0}.panel-header{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px}.tools{margin:0 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tools .field{min-height:38px}.tools .search{flex:1;min-width:min(100%,170px);max-width:330px}.search-wrap{position:relative;display:flex;align-items:center}.search-wrap .icon{position:absolute;left:11px;pointer-events:none;color:var(--muted)}.field.search{padding-left:36px}.field{width:100%;padding:8px 10px;border:1px solid #dcd0ca;border-radius:9px;background:#fff;min-height:40px}.field[readonly]{background:#faf7f5}.field::placeholder{color:#7c7069}textarea.field{resize:vertical;min-height:92px}select.field{width:auto}.muted{color:var(--muted);font-size:13px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:12px 15px;border-bottom:1px solid var(--line);vertical-align:middle}thead th{background:#fcf9f7;color:#665a54;font-size:12px;font-weight:680;letter-spacing:.015em}tbody tr:last-child>*{border-bottom:0}tbody tr:hover{background:#fffcfa}th:first-child{border-top-left-radius:var(--radius)}th:last-child{border-top-right-radius:var(--radius)}.table-actions{text-align:right}.event,.person{display:flex;align-items:center;gap:11px}.event-image,.avatar{display:grid;place-items:center;flex:none;overflow:hidden;background:var(--accent-bg);color:var(--accent);font-weight:700}.event-image{width:48px;height:38px;border-radius:8px}.avatar{width:36px;height:36px;border-radius:50%;font-size:12px}.event-image img,.avatar img{width:100%;height:100%;object-fit:cover}.avatar.large{width:48px;height:48px;font-size:15px}.label{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;background:#f4efed;color:#6b5d57;font-size:12px;font-weight:625;white-space:nowrap}.label::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.label.good{background:var(--good-bg);color:var(--good)}.label.warn{background:var(--warn-bg);color:var(--warn)}.label.bad{background:var(--accent-bg);color:var(--accent)}.blank{padding:30px 18px;text-align:center;color:var(--muted);overflow-wrap:anywhere;white-space:normal}.empty-error{color:var(--accent)}.segmented{display:flex;gap:4px;padding:4px;background:#efe9e5;border-radius:10px;width:max-content;max-width:100%;margin-bottom:14px}.tab{border:0;background:transparent;border-radius:7px;font-size:13px;padding:7px 12px;color:var(--muted);font-weight:650}.tab[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px #44221419}.convbar{height:5px;border-radius:5px;background:#f0e7e2;min-width:62px;max-width:140px;margin-top:5px}.convbar div{height:100%;border-radius:5px;background:linear-gradient(90deg,#d04d2c,#ee8b55)}.tab-help{margin:0 0 13px}.dialogs-grid{display:grid;grid-template-columns:minmax(210px,286px) minmax(0,1fr);gap:14px;align-items:start}.left-search{padding:12px;border-bottom:1px solid var(--line)}.dialog-users{max-height:68vh;overflow:auto}.user-row{width:100%;display:flex;align-items:center;gap:9px;text-align:left;padding:9px 12px;border:0;border-bottom:1px solid var(--line);background:transparent}.user-row:last-child{border-bottom:0}.user-row[aria-pressed=true]{background:var(--accent-bg)}.user-row .person{width:100%;min-width:0}.user-row .user-meta{overflow:hidden}.user-meta>*{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.messages{display:grid;gap:12px;min-height:280px;max-height:57vh;overflow:auto;padding:17px;background:#fcfaf9;align-content:start}.message{justify-self:start;max-width:min(560px,92%);border:1px solid var(--line);border-radius:12px 12px 12px 4px;background:#fff;padding:9px 11px;overflow-wrap:anywhere;min-width:0}.message.bot{justify-self:end;background:var(--accent-bg);border-color:#f5dbce;border-radius:12px 12px 4px 12px}.message.system{justify-self:center;background:#f3efec;border:0;border-radius:8px}.message p{white-space:pre-wrap;margin:4px 0}.message-header{display:flex;flex-wrap:wrap;align-items:center;gap:7px}.message-ref{font:12px/1.2 ui-monospace,"SFMono-Regular",monospace;max-width:100%;overflow:hidden;text-overflow:ellipsis;background:#fff;border:1px solid #e8d7ce;border-radius:5px;padding:2px 6px}.message-ref:hover{color:var(--accent)}.attachment img,.attachment video{display:block;max-width:min(100%,360px);max-height:300px;border-radius:7px}.attachment audio{display:block;width:min(100%,280px);height:34px}.more{justify-self:center}.foot-count{padding:8px 14px;border-top:1px solid var(--line)}dialog{width:min(calc(100vw - 24px),620px);max-height:calc(100dvh - 26px);border:1px solid var(--line);border-radius:16px;padding:0;box-shadow:0 15px 70px #462d2840;color:var(--ink);overflow:auto}dialog::backdrop{background:#251d1987}.modal-head,.modal-foot{background:var(--surface);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 17px;position:sticky;z-index:2}.modal-head{top:0;border-bottom:1px solid var(--line)}.modal-foot{bottom:0;border-top:1px solid var(--line);justify-content:flex-end}.form,.detail{display:grid;gap:12px;padding:15px 17px}.form label{display:grid;gap:4px;font-size:13px;font-weight:625}.form label.check{display:flex;align-items:center;gap:7px}.form label input[type=checkbox]{accent-color:var(--accent)}.form-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px}.form select.field{width:100%}.detail dl{display:grid;gap:7px 12px;grid-template-columns:minmax(85px,140px) minmax(0,1fr);margin:0}.detail dt{color:var(--muted);font-size:13px}.detail dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.detail pre{margin:0;padding:10px;background:#faf6f3;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:8px}.answer-list{display:grid;gap:5px 10px!important}.detail .person .muted{overflow-wrap:anywhere}.error{font-size:13px;color:var(--accent);white-space:pre-wrap;overflow-wrap:anywhere}.user-table{min-height:180px}.result{white-space:pre-wrap;overflow-wrap:anywhere}.toast{position:fixed;right:18px;bottom:18px;max-width:min(440px,calc(100vw - 36px));padding:10px 14px;border:1px solid var(--line);background:#26201e;color:#fff;border-radius:9px;font-size:13px;box-shadow:0 3px 15px #2717121a;z-index:4}.toast:empty{display:none}
 @media(max-width:850px){:root{--nav:160px}.main{padding:25px 16px 38px}.dialogs-grid{grid-template-columns:minmax(174px,225px) minmax(0,1fr)}th,td{padding:10px 11px}}
@@ -85,10 +87,15 @@ function table(labels,body,countText='',compact=false){
   return '<div class="panel"><div class="table-wrap'+(compact?' compact-table':'')+'"><table><thead><tr>'+labels.map(title=>'<th scope="col">'+title+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table></div>'+(countText?'<div class="foot-count muted">'+esc(countText)+'</div>':'')+'</div>';
 }
 function tableEmpty(columns,text){return '<tr><td colspan="'+columns+'">'+blank(text)+'</td></tr>';}
+function eventActions(event){
+  return action('','copy-public-start',{glyph:'link',type:'small icon-only',value:'yadro_event_'+event.id,label:'Копировать ссылку на встречу «'+event.title+'»'})+
+    action('Записи','registrations',{type:'small',value:event.id})+
+    action('Изменить','edit-event',{glyph:'edit',type:'small',value:event.id});
+}
 function eventsView(){
-  const title=head('Встречи',action('Обновить','reload',{glyph:'refresh'})+action('Другие ссылки','links',{glyph:'link'})+action('Добавить встречу','edit-event',{glyph:'add',type:'primary'}));
+  const title=head('Встречи',action('Обновить','reload',{glyph:'refresh'})+action('Копировать ссылку на афишу','copy-public-start',{glyph:'link',value:'yadro_events'})+action('Другие ссылки','links',{glyph:'link'})+action('Добавить встречу','edit-event',{glyph:'add',type:'primary'}));
   const notice=statusPanel('events');if(notice)return title+notice;
-  const rows=[...app.events].sort((a,b)=>dateValue(b.date)-dateValue(a.date)).map(event=>'<tr><td><div class="event">'+image(event.image,'','event-image')+'<div><strong>'+esc(event.title)+'</strong><div class="muted">'+esc(event.speaker)+'</div></div></div></td><td data-caption="Начало (МСК)">'+esc(when(event.date))+'</td><td data-caption="Длительность">'+esc(event.durationMinutes?event.durationMinutes+' мин.':'—')+'</td><td>'+label(event.waitlist?'Лист ожидания':'Открыта',event.waitlist?'warn':'good')+'</td><td class="table-actions">'+action('Изменить','edit-event',{glyph:'edit',type:'small',value:event.id})+'</td></tr>').join('');
+  const rows=[...app.events].sort((a,b)=>dateValue(b.date)-dateValue(a.date)).map(event=>'<tr><td><div class="event">'+image(event.image,'','event-image')+'<div><strong>'+esc(event.title)+'</strong><div class="muted">'+esc(event.speaker)+'</div></div></div></td><td data-caption="Начало (МСК)">'+esc(when(event.date))+'</td><td data-caption="Длительность">'+esc(event.durationMinutes?event.durationMinutes+' мин.':'—')+'</td><td>'+label(event.waitlist?'Лист ожидания':'Открыта',event.waitlist?'warn':'good')+'</td><td class="table-actions event-actions-cell"><div class="actions event-actions">'+eventActions(event)+'</div></td></tr>').join('');
   return title+table(['Встреча','Начало (МСК)','Минут','Запись',''],rows||tableEmpty(5,'Встреч пока нет.'),'',true);
 }
 function matching(users,query){const q=query.trim().toLocaleLowerCase('ru-RU').replace(/^@/,'');return q?users.filter(user=>[user.name||'',String(user.username||'').replace(/^@/,''),user.id].some(value=>String(value).toLocaleLowerCase('ru-RU').includes(q))):users;}
@@ -293,6 +300,32 @@ function openModal(title,content,options={}){
   showAvatars(modal);
   if(options.focus)modal.querySelector(options.focus)?.focus();
 }
+const bookingNames={registered:'Записан',waitlist:'В листе ожидания',attended:'Пришёл',missed:'Пропустил',cancelled:'Отменил запись'};
+async function registrations(id){
+  const event=app.events.find(item=>item.id===id);
+  if(!event)return;
+  openModal(event.title,'<p class="form" data-register-loading>Загружаем записи…</p>');
+  const loading=$('[data-register-loading]');
+  try{
+    const data=await api('registrations?event='+encodeURIComponent(id));
+    if(!loading.isConnected||!$('#modal').open)return;
+    const ended=Date.now()>=Date.parse(event.date)+(Number(event.durationMinutes)||90)*60000;
+    const rows=data.people.map(p=>{
+      const who=p.name||(p.username?'@'+p.username:'Telegram ID '+p.user_id);
+      const handle=p.name&&p.username?' · @'+p.username:'';
+      const writable=ended&&['registered','attended','missed'].includes(p.status);
+      const buttons=writable?['attended','missed'].filter(status=>status!==p.status).map(status=>action(bookingNames[status],'mark-attendance',{value:id+'|'+p.user_id+'|'+status,type:'small'})).join(''):'';
+      return '<tr><td>'+esc(who+handle)+'</td><td>'+esc(p.kind==='guest'?'Гость':'Участник')+'</td><td>'+esc(bookingNames[p.status]||p.status)+'</td><td>'+buttons+'</td></tr>';
+    }).join('');
+    openModal(event.title,table(['Участник','Запись','Статус','Посещение'],rows||tableEmpty(4,'Записей пока нет.')));
+  }catch(error){if(loading.isConnected)loading.textContent=error.message;}
+}
+async function markAttendance(value,button){
+  const [event,id,status]=value.split('|');
+  button.disabled=true;
+  try{await api('registrations?event='+encodeURIComponent(event),'POST',{id,status});await registrations(event);}
+  finally{button.disabled=false;}
+}
 function modalButtons(label){return '<footer class="modal-foot">'+action('Отмена','close')+'<button type="submit" class="button primary">'+label+'</button></footer>';}
 function field(label,name,value='',options={}){
   const {type='text',required=false,readonly=false,extra=''}=options;
@@ -353,11 +386,15 @@ function userDetail(id){
   openModal('Данные пользователя','<form data-form="stage" data-value="'+esc(id)+'"><div class="detail">'+person(user,true)+'<div class="actions">'+convo+link+'</div>'+about+'<h3>Ответы анкеты</h3>'+answers(user.answers)+'<h3>Отметки этапов</h3>'+progress+'</div><div class="form">'+status+'<p class="error" role="alert"></p></div>'+modalButtons('Сохранить этап')+'</form>');
 }
 function paid(){openModal('Импорт оплат','<form data-form="paid"><div class="form"><p class="muted">Вставь Telegram username оплативших пользователей через запятую, пробел или с новой строки.</p>'+notes('Username','usernames','','required placeholder="@username" rows="6"')+'<p class="error" role="alert"></p><p class="result" aria-live="polite"></p></div>'+modalButtons('Импортировать')+'</form>',{focus:'textarea'});}
-async function clipboard(text){
+async function clipboard(text,notice='Идентификатор скопирован'){
   try{await navigator.clipboard.writeText(text);}catch{
     const area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();let copied=false;try{copied=document.execCommand('copy');}finally{area.remove();}if(!copied)throw new Error('Не удалось скопировать: '+text);
   }
-  toast('Идентификатор скопирован');
+  toast(notice);
+}
+function copyPublicStart(start){
+  if(!/^(?:yadro_events|yadro_event_[A-Za-z0-9_-]{1,36})$/.test(start))throw new Error('Не удалось создать публичную ссылку.');
+  return clipboard('https://t.me/cmo_razbory_bot?start='+start,'Ссылка скопирована');
 }
 async function media(button,ref){
   const id=app.user,attachment=button.closest('.attachment');if(!id||!attachment)return;
@@ -421,6 +458,8 @@ async function navigate(page){
 }
 const actions={
   nav:navigate,
+  registrations,
+  'mark-attendance':markAttendance,
   'sign-in':startLogin,
   'sign-out':signOut,
   reload:async()=>{await load(app.page==='events'?'events':'users',true);if(app.page==='dialogs'&&selected())await chooseUser(app.user);},
@@ -432,7 +471,8 @@ const actions={
   older:()=>fetchHistory(app.user,true),
   close:()=>$('#modal').close(),
   paid,
-  copy:clipboard,
+  copy:ref=>clipboard(ref),
+  'copy-public-start':copyPublicStart,
   media:(ref,button)=>media(button,ref),
 };
 document.addEventListener('click',async event=>{

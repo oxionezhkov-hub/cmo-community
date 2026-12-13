@@ -18,6 +18,8 @@ function input(m){
 }
 function startTitle(arg){
  if(!arg)return 'Главное меню';
+ if(arg==='yadro_events')return 'Афиша встреч CMO Ядра';
+ if(arg.startsWith('yadro_event_'))return 'Регистрация на встречу Ядра · '+arg.slice('yadro_event_'.length);
  if(arg.startsWith('yadro_test'))return 'Тест регистрации · '+arg;
  if(arg.startsWith('mod_'))return 'Анкета клуба · '+arg.slice(4);
  if(arg.startsWith('networking'))return 'Регистрация на нетворкинг · '+arg;

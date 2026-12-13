@@ -26,7 +26,7 @@ export function normalizeFlow(raw){return {...newFlow(),...raw,profile:{...profi
 export function reserve(f,event){
   if(!event){f.step='calendar';return;}
   if(!f.member && f.guestUsed){f.step='restricted';return;}
-  const existing=Object.keys(f.bookings).find(id=>['registered','waitlist'].includes(f.bookings[id])&&id!==event.id);
+  const existing=Object.keys(f.bookings).find(id=>['registered','waitlist'].includes(f.bookings[id])&&f.bookingTypes[id]!=='member'&&id!==event.id);
   if(!f.member && existing){f.step='existing';return;}
   if(f.bookings[event.id]==='registered'){f.step='confirmed';return;}
   f.bookings[event.id]=event.waitlist?'waitlist':'registered';
@@ -37,7 +37,7 @@ export function reserve(f,event){
 export function beginForm(f,event){
   if(!event){f.step='calendar';return;}
   if(!f.member&&f.guestUsed){f.step='restricted';return;}
-  const other=Object.keys(f.bookings).some(id=>['registered','waitlist'].includes(f.bookings[id])&&id!==event.id);
+  const other=Object.keys(f.bookings).some(id=>['registered','waitlist'].includes(f.bookings[id])&&f.bookingTypes[id]!=='member'&&id!==event.id);
   if(other&&!f.member){f.step='existing';return;}
   if(['registered','waitlist'].includes(f.bookings[event.id])){f.step=f.bookings[event.id]==='registered'?'confirmed':'waitlist';return;}
   const missing=fieldsMissing(f);f.step=missing[0]||'profile_review';
@@ -92,7 +92,7 @@ export function change(f,action,value,events){
   }
   if(kind==='confirm_profile'&&f.step==='profile_review'){reserve(f,ev);return;}
   if(kind==='edit'&&fields.includes(v)){f.editing=true;f.step=v;return;}
-  if(kind==='existing'){const id=Object.keys(f.bookings).find(k=>['registered','waitlist'].includes(f.bookings[k]));if(id){f.eventId=id;f.step=f.bookings[id]==='waitlist'?'waitlist':'confirmed';}return;}
+  if(kind==='existing'){const id=Object.keys(f.bookings).find(k=>['registered','waitlist'].includes(f.bookings[k])&&f.bookingTypes[k]!=='member');if(id){f.eventId=id;f.step=f.bookings[id]==='waitlist'?'waitlist':'confirmed';}return;}
   if(kind==='offer'||kind==='checkout'){f.step=f.member?'member':'checkout';return;}
   if(kind==='about'||kind==='join'||kind==='question'){f.step='about';return;}
   if(kind==='profile'||kind==='edit_profile'||kind==='update_profile'){f.step='profile';return;}
