@@ -142,12 +142,14 @@ async function cards(env,s,events) {
   if(step==='after' && f.bookings[f.eventId]!=='attended')result[0].title='Встреча завершилась';
   return result;
 }
-async function deliverView(env,id,s,events,editId,phase) {
+async function deliverView(env,id,s,events,editId,phase,beforeSend) {
   for(const card of await cards(env,s,events)){
+    if(beforeSend && !await beforeSend())return false;
     const keyboard=rows(s,card.buttons,phase);
     if(editId)await tg(env,'editMessageText',{chat_id:id,message_id:editId,text:'<b>'+escape(card.title)+'</b>\n\n'+card.text,parse_mode:'HTML',reply_markup:{inline_keyboard:keyboard}});
     else await postCard(env,id,card,keyboard);
   }
+  return true;
 }
 function allowedAction(s,action) {
   if(s.flow.step==='choosing')return action.startsWith('yadro_pick_')&&s.snapshot?.some(e=>'yadro_pick_'+e.id===action);
@@ -162,7 +164,7 @@ function verify(f,e) {
 function noteStage(env,id,stage,update,title,answers) {
   return crmStage(env,id,stage,'PUBLIC-'+stage+'-'+update,title,answers);
 }
-async function deliverTransition(env,id,s,events) {
+async function dispatchTransition(env,id,s,events) {
   const d=s.delivery;
   if(d.event)await noteStage(env,id,3,d.update,'Открыл встречу · '+d.event);
   if(d.answers)await noteStage(env,id,2,d.update,'Заполнил анкету на встречу',s.flow.profile);
@@ -171,6 +173,20 @@ async function deliverTransition(env,id,s,events) {
   await deliverView(env,id,s,events,d.edit);
   if(d.payment && env.ADMIN_ID)await speak(env,env.ADMIN_ID,'Отправлена ссылка на вступление в CMO Ядро: '+d.payment+' (Telegram ID '+id+').');
   await stmt(env.YADRO_REVIEW_DB,"UPDATE yadro_public_state SET body=json_remove(body,'$.delivery') WHERE user_id=? AND revision=?",id,s.revision).run();
+}
+// A duplicate webhook may arrive while the first one is still sending. A
+// bounded lease permits recovery after Worker termination; Telegram itself
+// does not offer a send idempotency key following a network timeout.
+async function deliverTransition(env,id,s,events) {
+  const db=env.YADRO_REVIEW_DB,now=Date.now();
+  const claim=await stmt(db,`UPDATE yadro_public_state SET body=json_set(body,'$.delivery.claimed',?)
+    WHERE user_id=? AND revision=? AND json_extract(body,'$.delivery.update')=?
+    AND coalesce(json_extract(body,'$.delivery.claimed'),0)<?`,now,id,s.revision,s.delivery.update,now-90000).run();
+  if(!claim.meta.changes)return;
+  try{await dispatchTransition(env,id,s,events);}catch(err){
+    await stmt(db,"UPDATE yadro_public_state SET body=json_remove(body,'$.delivery.claimed') WHERE user_id=? AND revision=? AND json_extract(body,'$.delivery.claimed')=?",id,s.revision,now).run();
+    throw err;
+  }
 }
 export async function publicUpdate(u,env) {
   const m=u.message,c=u.callback_query,from=m?.from||c?.from,chat=m?.chat||c?.message?.chat;
@@ -267,5 +283,11 @@ export async function publicDeliver(env,phase,eventId,userId,registeredAt) {
   const eligible=status=>status==='registered'||(phase==='after'&&status==='attended');
   if(!s||!eligible(s.flow.bookings[eventId])||s.flow.registeredAt[eventId]!==registeredAt)return false;
   s.flow.eventId=eventId;s.flow.step=phase;
-  await deliverView(env,id,s,events,null,phase);return true;
+  return deliverView(env,id,s,events,null,phase,async()=>{
+    const row=await stmt(env.YADRO_REVIEW_DB,`SELECT b.status,b.registered_at,json_remove(e.payload,'$.image') AS item
+      FROM yadro_public_bookings b JOIN crm_events e ON e.id=b.event_id WHERE b.user_id=? AND b.event_id=?`,id,eventId).first();
+    if(!row||!eligible(row.status)||row.registered_at!==registeredAt)return false;
+    const event=JSON.parse(row.item);
+    return isPublicEvent(event,0) && events.find(e=>e.id===eventId).date===event.date;
+  });
 }
