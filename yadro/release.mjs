@@ -10,7 +10,8 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const source=join(root,'yadro');
 const dir=join(root,'.wrangler','yadro-release');
 const account='db4d58ea02f7b78479cf98f3a55f0dd4';
-const endpoint='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/scripts/cmo-razbory';
+const workersAPI='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
+const endpoint=workersAPI+'scripts/cmo-razbory';
 const owned={'admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 
@@ -21,11 +22,25 @@ export async function multipart(bytes){
   const files=new Map();
   for(const [name,value] of form){
     if(name==='metadata')continue;
-    if(files.has(name)||!name.split('/').every(part=>/^[\w.-]+$/.test(part)&&!['.','..'].includes(part))||!/[.](js|mjs|html|txt|wasm)$/.test(name)){
-      throw Error('Unsupported or duplicate Worker module name. Review the current release configuration.');
-    }
     const body=typeof value==='string'?Buffer.from(value):Buffer.from(await value.arrayBuffer());
-    files.set(name,body);
+    addModule(files,name,body);
+  }
+  return files;
+}
+function addModule(files,name,body){
+  if(typeof name!=='string'||files.has(name)||!name.split('/').every(part=>/^[\w.-]+$/.test(part)&&!['.','..'].includes(part))||!/[.](js|mjs|html|txt|wasm)$/.test(name)){
+    throw Error('Unsupported or duplicate Worker module name. Review the current release configuration.');
+  }
+  files.set(name,body);
+}
+export function versionModules(record,version){
+  if(record?.id!==version||record.main_module!=='worker.js'||!Array.isArray(record.modules)||!record.modules.length){
+    throw Error('Cloudflare did not return the modules for the requested active version.');
+  }
+  const files=new Map();
+  for(const module of record.modules){
+    if(typeof module.content_base64!=='string')throw Error('Missing versioned Worker module content.');
+    addModule(files,module.name,Buffer.from(module.content_base64,'base64'));
   }
   return files;
 }
@@ -59,9 +74,9 @@ async function checkLegacyTree(){
     if(sha(await readFile(join(root,file)))!==expected)throw Error('Historical source changed: '+file+'. Reconcile it with the deployed Worker before releasing; an overlay would omit this edit.');
   }
 }
-async function cf(suffix){
+async function cf(suffix,base=endpoint){
   if(!process.env.CLOUDFLARE_API_TOKEN)throw Error('Reading the live cmo-razbory baseline requires CLOUDFLARE_API_TOKEN.');
-  const r=await fetch(endpoint+suffix,{headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN}});
+  const r=await fetch(base+suffix,{headers:{Authorization:'Bearer '+process.env.CLOUDFLARE_API_TOKEN}});
   if(!r.ok)throw Error('Cloudflare '+suffix+' returned '+r.status);
   return r;
 }
@@ -69,10 +84,9 @@ async function currentVersion(){
   const {result}=await (await cf('/deployments')).json();
   const versions=result?.deployments?.[0]?.versions;
   if(versions?.length!==1||versions[0].percentage!==100)throw Error('A split/unknown deployment cannot be used as the release baseline.');
-  const version=versions[0].version_id;
-  const {result:latest}=await (await cf('/versions?per_page=1')).json();
-  if(latest?.items?.[0]?.id!==version)throw Error('The most recently uploaded version differs from the active deployment. Reconcile them before building.');
-  return version;
+  const id=versions[0].version_id;
+  if(!/^[a-f0-9-]{36}$/i.test(id))throw Error('Invalid production deployment version.');
+  return id;
 }
 async function checkBindings(){
   const {result}=await (await cf('/settings')).json();
@@ -101,8 +115,9 @@ export async function prepare(snapshotFile,output){
   if(snapshotFile&&(!output||resolve(output)===dir))throw Error('Use --out with an offline test snapshot, separate from the live release directory.');
   const version=snapshotFile?null:await currentVersion();
   if(!snapshotFile)await checkBindings();
-  const bytes=snapshotFile?await readFile(snapshotFile):Buffer.from(await (await cf('/content/v2')).arrayBuffer());
-  const files=await multipart(bytes);
+  const files=snapshotFile
+    ?await multipart(await readFile(snapshotFile))
+    :versionModules((await (await cf('/versions/'+version+'?include=modules',workersAPI+'workers/cmo-razbory')).json()).result,version);
   attachHooks(files);
   for(const [name,file] of Object.entries(owned))files.set(name,await readFile(join(source,file)));
   const renderer='function image(value,fallback,type){';

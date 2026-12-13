@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {attachHooks,multipart,prepare} from './release.mjs';
+import {attachHooks,multipart,prepare,versionModules} from './release.mjs';
 
 const driver=[
   'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)',
@@ -34,4 +34,11 @@ test('assembles owned modules and preserves unrelated multipart bytes',async()=>
     assert.match(owner,/ownerDeliver/);assert.match(owner,/ownerUpdate/);
     const bad=new FormData();bad.append('../bad.js','x');await assert.rejects(multipart(Buffer.from(await new Response(bad).arrayBuffer())),/Unsupported/);
   }finally{await rm(folder,{recursive:true,force:true});}
+});
+
+test('uses the pinned active version and rejects another version or missing file contents',()=>{
+  const deployed={id:'active',main_module:'worker.js',modules:[{name:'worker.js',content_base64:Buffer.from('active source').toString('base64')}]};
+  assert.equal(versionModules(deployed,'active').get('worker.js').toString(),'active source');
+  assert.throws(()=>versionModules({...deployed,id:'new-preview'},'active'),/requested active version/);
+  assert.throws(()=>versionModules({...deployed,modules:[{name:'worker.js'}]},'active'),/Missing/);
 });
