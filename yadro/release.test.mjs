@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {attachHooks,multipart,prepare,versionModules} from './release.mjs';
 
 const driver=[
-  'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)',
+  'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','if (verified && await ownerUpdate(update,env))',
   'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));','if(verified){try{await crmInbound(env,update);',
   'crmAdminCommand(env,update,WORKER_URL)',
   'answerCallbackQuery({ callback_query_id: cq.id, url: startLink(clubKey) });',

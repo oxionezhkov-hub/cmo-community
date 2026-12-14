@@ -64,6 +64,12 @@ export function attachHooks(files){
   if (main.split(formLink + '`').length !== 4 || /url: startLink\(clubKey\) \}\]\]/.test(main)) {
     throw Error('Unexpected production club questionnaire templates.');
   }
+  const ownerGate='if (verified && await ownerUpdate(update,env))';
+  const eventGate='if (verified && await edtechEvent(update,env,MOD_CLUBS.edtech.questions,saveAnketa)) return new Response("OK");';
+  const eventImport='import {edtechEvent} from "./edtech-event.mjs";';
+  once(main,ownerGate);
+  if (!main.includes(eventGate)) main=eventImport+'\n'+main.replace(ownerGate,eventGate+'\n    '+ownerGate);
+  once(main,eventGate);once(main,eventImport);
   files.set('worker.js',Buffer.from(main));
   if(!main.includes(publicTimer)){
     if(main.includes(publicImports))throw Error('Partial public reminder integration.');
@@ -143,6 +149,8 @@ export async function prepare(snapshotFile,output){
   once(admin,renderer);
   const pictures=JSON.parse(await readFile(join(source,'owner-preview','pictures.json'),'utf8'));
   files.set('admin-v2.html',Buffer.from(admin.replace(renderer,()=> 'const crmCovers='+JSON.stringify(pictures)+';\n'+renderer+'if(value?.startsWith("/official-media/")&&crmCovers[value.split("/").pop()])value="data:image/jpeg;base64,"+crmCovers[value.split("/").pop()];')));
+  const edtech=await build({entryPoints:[join(source,'edtech-event.mjs')],bundle:true,format:'esm',platform:'browser',write:false,target:'es2020',loader:{'.jpg':'binary'},external:['./crm-history.mjs']});
+  files.set('edtech-event.mjs',Buffer.from(edtech.outputFiles[0].contents));
   const reminders=await build({entryPoints:[join(source,'public-reminders.mjs')],bundle:true,format:'esm',platform:'browser',write:false});
   files.set('public-reminders.mjs',Buffer.from(reminders.outputFiles[0].contents));
   const owner=await build({absWorkingDir:join(source,'owner-preview'),entryPoints:['test.js'],bundle:true,format:'esm',platform:'browser',write:false,
