@@ -61,7 +61,7 @@ export function attachHooks(files){
   const hiddenLink = /<a href="\$\{startLink\(clubKey\)\}">[^<\n]*<\/a>/g;
   const formKeyboard = /\{ inline_keyboard: \[\[\{ text: "[^"\n]+", url: startLink\(clubKey\) \}\]\] \}/g;
   main = main.replace(hiddenLink, () => formLink).replace(formKeyboard, 'undefined');
-  if (main.split(formLink + '`').length !== 4 || main.includes('url: startLink(clubKey)')) {
+  if (main.split(formLink + '`').length !== 4 || /url: startLink\(clubKey\) \}\]\]/.test(main)) {
     throw Error('Unexpected production club questionnaire templates.');
   }
   files.set('worker.js',Buffer.from(main));

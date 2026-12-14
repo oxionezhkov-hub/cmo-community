@@ -9,6 +9,7 @@ const driver=[
   'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)',
   'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));','if(verified){try{await crmInbound(env,update);',
   'crmAdminCommand(env,update,WORKER_URL)',
+  'answerCallbackQuery({ callback_query_id: cq.id, url: startLink(clubKey) });',
   ...Array(3).fill('const message = `Анкета\n<a href="${startLink(clubKey)}">Заполнить анкету</a>`;'),
   'const markup = { inline_keyboard: [[{ text: "Заполнить анкету", url: startLink(clubKey) }]] };'
 ].join('\n');
