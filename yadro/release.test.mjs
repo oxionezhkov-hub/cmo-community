@@ -8,7 +8,10 @@ import {attachHooks,multipart,prepare,versionModules} from './release.mjs';
 const driver=[
   'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)',
   'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));','if(verified){try{await crmInbound(env,update);',
-  'crmAdminCommand(env,update,WORKER_URL)'
+  'crmAdminCommand(env,update,WORKER_URL)',
+  'answerCallbackQuery({ callback_query_id: cq.id, url: startLink(clubKey) });',
+  ...Array(3).fill('const message = `Анкета\n<a href="${startLink(clubKey)}">Заполнить анкету</a>`;'),
+  'const markup = { inline_keyboard: [[{ text: "Заполнить анкету", url: startLink(clubKey) }]] };'
 ].join('\n');
 function fixture(){
   return new Map([['worker.js',Buffer.from(driver)],['ai-sprint-integration.js',Buffer.from('AiSprintState crmFetch')],['owner-screen.html',Buffer.from('<p>existing screen</p>')],['unrelated.mjs',Buffer.from('export const sentinel=42;')]]);
@@ -16,6 +19,8 @@ function fixture(){
 test('checks verified login hook ordering, idempotency, and production integrations',()=>{
   const deployed=fixture();attachHooks(deployed);const patched=deployed.get('worker.js').toString();
   assert.ok(patched.indexOf('if(verified&&await browserAdminUpdate')<patched.indexOf('await crmInbound'));
+  assert.equal(patched.split('${startLink(clubKey)}`').length - 1, 3);
+  assert.ok(!patched.includes('Заполнить анкету'));
   attachHooks(deployed);assert.equal(deployed.get('worker.js').toString(),patched);
   deployed.delete('ai-sprint-integration.js');assert.throws(()=>attachHooks(deployed),/missing/i);
   const old=fixture();old.set('worker.js',Buffer.from('export default {}'));assert.throws(()=>attachHooks(old),/integration point/);
