@@ -266,10 +266,9 @@ async function markNewcomer(env, chatId, user, clubKey, threadId) {
 // Эфемерное сообщение в группе: видит только receiver. Бот должен быть админом чата.
 async function sendEphemeral(env, chatId, userId, text, clubKey, threadId) {
   const res = await tg(env, 'sendMessage', {
-    chat_id: chatId, text: `${text}\n\n<a href="${startLink(clubKey)}">📝 Заполнить анкету</a>`, parse_mode: 'HTML', disable_web_page_preview: true,
+    chat_id: chatId, text: `${text}\n\n${startLink(clubKey)}`, parse_mode: 'HTML', disable_web_page_preview: true,
     ...(threadId != null ? { message_thread_id: threadId } : {}),
     ephemeral_message_parameters: { receiver_user_id: userId },
-    reply_markup: { inline_keyboard: [[{ text: '📝 Заполнить анкету', url: startLink(clubKey) }]] }
   });
   return !!res.ok;
 }
@@ -400,10 +399,7 @@ async function sendInviteDm(env, userId, clubKey, force, joinRequest = false) {
     (joinRequest
       ? `👋 Привет! Заявка в <b>${esc(club.title)}</b> принята — чат уже открыт, его можно читать.\n\n${esc(club.about)}\n\n`
       : `👋 Привет! Это бот сообщества CMO.\n\n<b>${esc(club.title)}</b> — ${esc(club.about)}\n\n`) +
-    `Чтобы писать в чат, заполни короткую анкету — это пара минут.\n\n<a href="${startLink(clubKey)}">📝 Заполнить анкету</a>`,
-    // Ссылка, а не callback-кнопка: если человек ни разу не нажимал «Старт», после приёма заявки бот
-    // уже не может ему писать — callback «молчал». Ссылка открывает бота со «Стартом», и анкета идёт.
-    { inline_keyboard: [[{ text: '📝 Заполнить анкету', url: startLink(clubKey) }]] });
+    `Чтобы писать в чат, заполни короткую анкету — это пара минут.\n\n${startLink(clubKey)}`);
   if (!res.ok) return false;
   await env.KV.put(throttleKey, '1', { expirationTtl: DM_THROTTLE_SEC });
   return true;
@@ -418,8 +414,7 @@ async function groupNotice(env, chatId, from, clubKey, ctx, threadId) {
   const res = await tg(env, 'sendMessage', {
     chat_id: chatId, parse_mode: 'HTML', disable_notification: true,
     ...(threadId != null ? { message_thread_id: threadId } : {}),
-    text: `<a href="tg://user?id=${from.id}">${esc(fullName(from))}</a>, чтобы писать в чат, заполни короткую анкету у бота:\n<a href="${startLink(clubKey)}">📝 Заполнить анкету</a>`,
-    reply_markup: { inline_keyboard: [[{ text: '📝 Заполнить анкету', url: startLink(clubKey) }]] }
+    text: `<a href="tg://user?id=${from.id}">${esc(fullName(from))}</a>, чтобы писать в чат, заполни короткую анкету у бота:\n${startLink(clubKey)}`,
   });
   if (!res.ok) return;
   const messageId = res.result.message_id;

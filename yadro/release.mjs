@@ -56,6 +56,15 @@ export function attachHooks(files){
   const publicTimer='ctx.waitUntil(runPublicReminders(event,env,publicDeliver));';
   const publicImports='import {runPublicReminders} from "./public-reminders.mjs";import {publicDeliver} from "./yadro-owner.mjs";';
   once(main,ownerTimer);
+  // Production moderation lives in the active bundle. Preserve its forum routing.
+  const formLink = '${startLink(clubKey)}';
+  const hiddenLink = /<a href="\$\{startLink\(clubKey\)\}">[^<\n]*<\/a>/g;
+  const formKeyboard = /\{ inline_keyboard: \[\[\{ text: "[^"\n]+", url: startLink\(clubKey\) \}\]\] \}/g;
+  main = main.replace(hiddenLink, () => formLink).replace(formKeyboard, 'undefined');
+  if (main.split(formLink + '`').length !== 4 || main.includes('url: startLink(clubKey)')) {
+    throw Error('Unexpected production club questionnaire templates.');
+  }
+  files.set('worker.js',Buffer.from(main));
   if(!main.includes(publicTimer)){
     if(main.includes(publicImports))throw Error('Partial public reminder integration.');
     main=publicImports+'\n'+main.replace(ownerTimer,ownerTimer+publicTimer);

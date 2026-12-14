@@ -6,7 +6,7 @@
   "crm/dist/worker-assets.js": "da1d9ed8bb225b96bc8cfc9870402cd7b1ef4dcdaaffdee191811edf41c47eb9",
   "dashboard/dist/worker-assets.js": "140a4a782e0caa53f773501dfb41220c1a1d8d58dc5bd1d3f46d0029bb8e951f",
   "moderation/log-page.js": "ecd2d5d8d6d06f49c1a56934c34c5811b10dc7961df0e9d20e3ff651f26ad9ca",
-  "moderation/moderation.js": "54d9258b0c5fa7e5db8b7c4e1d833303d0506492da0d954e53725a33ca5cf4a7",
+  "moderation/moderation.js": "37152bc8484b132e801e9030134de95ca795385a20d389b1ad9cc8aabd2b3f50",
   "moderation/modlog.js": "6a5e6e47e52d48c8351833c9469eb1dc5f08506385afc5aaf70c3c6ce8a598de",
   "plan/dist/worker-assets.js": "cae0d31a43459c1d4e371bf0e79bf1aad2d8a40376d2970f20714d99f0ad1a44",
   "worker.js": "ef5d0608660cc80dd3f0a634ef92a70a67dc34357917a499082a5e1e77d71608"
