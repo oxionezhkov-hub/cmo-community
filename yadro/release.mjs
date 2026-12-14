@@ -76,6 +76,11 @@ export function attachHooks(files){
     main=publicImports+'\n'+main.replace(ownerTimer,ownerTimer+publicTimer);
     files.set('worker.js',Buffer.from(main));
   }else{once(main,publicTimer);once(main,publicImports);}
+  const reminderImport='import {runEdtechReminders} from "./edtech-event.mjs";';
+  const reminderTimer='ctx.waitUntil(runEdtechReminders(event,env));';
+  if (!main.includes(reminderTimer)) main=reminderImport+'\n'+main.replace(publicTimer,publicTimer+reminderTimer);
+  once(main,reminderImport);once(main,reminderTimer);
+  files.set('worker.js',Buffer.from(main));
   for(const hook of ['adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','ownerUpdate(update,env)','runOwnerReminders(event,env,ownerDeliver)','await crmInbound(env,update)','crmAdminCommand(env,update,WORKER_URL)']){
     once(main,hook);
   }
