@@ -1,14 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
 import {build} from 'esbuild';
 import {fileURLToPath} from 'node:url';
 const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('./edtech-event.mjs',import.meta.url))],bundle:true,format:'esm',write:false,target:'es2020',loader:{'.jpg':'binary'}});
-const {edtechEvent}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {edtechEvent,runEdtechReminders}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const fields=[{key:'name',text:'Имя?',required:true},{key:'telegram',auto:'username'},{key:'questions',text:'Вопросы?'}];
 test('email registration delivers its private post only after the form and isolates the owner rehearsal',async t=>{
+  const now=Date.parse('2026-12-14T08:00:00Z');
+  t.mock.method(Date,'now',()=>now);
+  const local=new DatabaseSync(':memory:');
+  local.exec(readFileSync(new URL('./migrations/0007_edtech_first_reminder.sql',import.meta.url),'utf8'));
+  const db={prepare:sql=>({bind:(...args)=>({all:()=>({results:local.prepare(sql).all(...args)}),run:()=>({meta:local.prepare(sql).run(...args)})})})};
   const rows=new Map(),calls=[],saved=[],existing={answers:{name:'Олег'}};
   rows.set('mod:anketa:edtech:1',JSON.stringify(existing));
-  const env={BOT_TOKEN:'fixture',ADMIN_ID:1,KV:{
+  const env={YADRO_REVIEW_DB:db,BOT_TOKEN:'fixture',ADMIN_ID:1,KV:{
     get:async(k,type)=>type==='json'?JSON.parse(rows.get(k)||'null'):rows.get(k),
     put:async(k,v)=>rows.set(k,v),delete:async k=>rows.delete(k)}};
   t.mock.method(globalThis,'fetch',async(url,options)=>{
@@ -25,7 +32,20 @@ test('email registration delivers its private post only after the form and isola
     assert.equal(calls[0].method,'sendPhoto');
     assert.ok(calls[0].data.get('photo').size>100000);
     assert.equal(calls.at(-1).data.text,'Имя?');
+    const due=now+7200000;
+    await runEdtechReminders({scheduledTime:due-1},env);
+    assert.equal(calls.at(-1).data.text,'Имя?');
+    if (id===1) {
+      await runEdtechReminders({scheduledTime:due},env);
+      assert.equal(calls.at(-1).data.reply_markup.inline_keyboard[0][0].text,'Да, приду');
+      const count=calls.length;
+      await runEdtechReminders({scheduledTime:due},env);
+      assert.equal(calls.length,count);
+      await run(id,'','gc402_resume');
+      assert.match(calls.at(-1).data.text,/Имя\?/);
+    }
     await run(id,'Имя');
+    await runEdtechReminders({scheduledTime:due},env);
     assert.equal(calls.at(-1).data.text,'Вопросы?');
     assert.ok(!JSON.stringify(calls).includes('/286/402'));
     await run(id,'','gc402_skip_2');

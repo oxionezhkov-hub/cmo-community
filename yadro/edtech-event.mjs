@@ -5,8 +5,29 @@ const entry = 'gc_edtech_402';
 const post = 'https://t.me/c/3803744801/286/402';
 const chat = '-1003803744801';
 const title = 'Чёрная дыра в аналитике. Куда исчезают деньги онлайн-школы';
-const caption = '<b>🕳 ' + title + '</b>\n\n15 декабря · 11:00 МСК\nЕгор Иванов и Виктория Омельченко\n\nЧтобы прийти на эфир, заполни короткую анкету EdTech Club. После неё пришлю ссылку на пост с эфиром.';
+const caption = '<b>🕳 ' + title + '</b>\n\n15 декабря · 11:00 МСК\nЕгор Иванов и Виктория Омельченко\n\nЧтобы прийти на эфир, заполни короткую анкету EdTech Club. После неё пришлю ссылку Zoom эфира и дам доступ в наш чат.';
 const key = id => 'edtech:402:form:' + id;
+const twoHours = 2 * 60 * 60 * 1000;
+const eventStartsAt = Date.parse('2026-12-15T11:00:00+03:00');
+const resume = 'gc402_resume';
+const dbQuery = (env,sql,...args) => env.YADRO_REVIEW_DB.prepare(sql).bind(...args);
+const cancelReminder = (env,id) => dbQuery(env,'DELETE FROM edtech_402_reminders WHERE user_id=?',String(id)).run();
+
+export async function runEdtechReminders(event,env) {
+  const now=event.scheduledTime;
+  if (now>=eventStartsAt || Date.now()>=eventStartsAt) return;
+  const {results}=await dbQuery(env,'SELECT user_id,due_at FROM edtech_402_reminders WHERE due_at<=? ORDER BY due_at LIMIT 40',now).all();
+  for (const {user_id,due_at} of results) {
+    const state=await env.KV.get(key(user_id),'json');
+    // Claim this specific enrollment only. An answer or restart invalidates the claim.
+    const claim=await dbQuery(env,'DELETE FROM edtech_402_reminders WHERE user_id=? AND due_at=?',user_id,due_at).run();
+    if (!claim.meta.changes || state?.step!==0) continue;
+    try {
+      await telegram(env,'sendMessage',{chat_id:user_id,text:'Придёшь на эфир «'+title+'»?',
+        reply_markup:{inline_keyboard:[[{text:'Да, приду',callback_data:resume}]]}});
+    } catch (error) { console.error('EdTech reminder delivery:',error.message); }
+  }
+}
 async function telegram(env, method, data) {
   const multipart = data instanceof FormData;
   const response = await crmFetch(env, 'https://api.telegram.org/bot' + env.BOT_TOKEN + '/' + method, {
@@ -39,7 +60,7 @@ async function sendPost(env,id) {
     if (invite) await env.KV.put('edtech:402:invite',invite,{expirationTtl:86400});
   }
   if (invite) buttons.push([{text:'Вступить в EdTech Club',url:invite}]);
-  await telegram(env,'sendMessage',{chat_id:id,text:'Анкета готова ✅\n\nВот пост с эфиром «'+title+'».' +
+  await telegram(env,'sendMessage',{chat_id:id,text:'Анкета готова ✅\n\nСсылка на Zoom и календарь — в посте об эфире «'+title+'».' +
     (invite ? ' Если ты ещё не в EdTech Club, сначала вступи в чат, затем открой пост.' : ''),reply_markup:{inline_keyboard:buttons}});
 }
 export async function edtechEvent(update,env,questions,save) {
@@ -50,11 +71,11 @@ export async function edtechEvent(update,env,questions,save) {
   if (start && start[1]===entry) {
     const known=!test && !!await env.KV.get('mod:anketa:edtech:'+id);
     await sendCover(env,id,known);
-    if (known) { await sendPost(env,id); await env.KV.delete(key(id)); return true; }
-  } else if (cq && !cq.data?.startsWith('gc402_skip_')) return false;
+    if (known) { await cancelReminder(env,id); await sendPost(env,id); await env.KV.delete(key(id)); return true; }
+  } else if (cq && cq.data!==resume && !cq.data?.startsWith('gc402_skip_')) return false;
   const current=await env.KV.get(key(id),'json');
   if (start && start[1]!==entry) {
-    if (current) await env.KV.delete(key(id));
+    if (current) { await cancelReminder(env,id); await env.KV.delete(key(id)); }
     return false;
   }
   if (!start && !current) {
@@ -63,6 +84,11 @@ export async function edtechEvent(update,env,questions,save) {
   }
   if (!cq && !start && text.startsWith('/')) return false;
   const state=(start && test ? null : current) || {step:0,answers:{}};
+  if (cq?.data===resume) {
+    await telegram(env,'answerCallbackQuery',{callback_query_id:cq.id});
+    if (state.step===0) await telegram(env,'sendMessage',{chat_id:id,text:'Отлично! Ответь на несколько вопросов для регистрации.\n\n'+questions[0].text});
+    return true;
+  }
   if (!start) {
     if (update.update_id != null && state.lastUpdate === update.update_id) return true;
     const q=questions[state.step];
@@ -73,6 +99,7 @@ export async function edtechEvent(update,env,questions,save) {
       await telegram(env,'sendMessage',{chat_id:id,text:'Ответь, пожалуйста, текстом'+(q.required?' и чуть подробнее.':'.')});
       return true;
     }
+    if (state.step===0) await cancelReminder(env,id);
     state.answers[q.key]=cq || text==='-' ? '' : text.slice(0,1500);
     state.step++;
     state.lastUpdate=update.update_id;
@@ -89,6 +116,10 @@ export async function edtechEvent(update,env,questions,save) {
     await env.KV.put(key(id),JSON.stringify(state),{expirationTtl:7*86400});
     const q=questions[state.step];
     await telegram(env,'sendMessage',{chat_id:id,text:q.text,...(q.required?{}:{reply_markup:{inline_keyboard:[[{text:'Пропустить',callback_data:'gc402_skip_'+state.step}]]}})});
+    if (state.step===0 && start && (!current || test)) {
+      const due=Date.now()+twoHours;
+      if (due<eventStartsAt) await dbQuery(env,'INSERT OR REPLACE INTO edtech_402_reminders(user_id,due_at) VALUES(?,?)',String(id),due).run();
+    }
   }
   return true;
 }
