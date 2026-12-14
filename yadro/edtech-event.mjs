@@ -46,6 +46,11 @@ async function sendCover(env, id, known) {
   form.set('photo', new Blob([cover], {type:'image/jpeg'}), 'edtech.jpg');
   await telegram(env,'sendPhoto',form);
 }
+async function clearSkip(env,id,messageId) {
+  if (!messageId) return;
+  await telegram(env,'editMessageReplyMarkup',{chat_id:id,message_id:messageId,reply_markup:{inline_keyboard:[]}})
+    .catch(error=>console.warn('EdTech skip button:',error.message));
+}
 async function sendPost(env,id) {
   const buttons = [[{text:'Открыть пост с эфиром',url:post}]];
   // A private post only opens for members. Offer the same invitation to everyone.
@@ -60,7 +65,7 @@ async function sendPost(env,id) {
     if (invite) await env.KV.put('edtech:402:invite',invite,{expirationTtl:86400});
   }
   if (invite) buttons.push([{text:'Вступить в EdTech Club',url:invite}]);
-  await telegram(env,'sendMessage',{chat_id:id,text:'Анкета готова ✅\n\nСсылка на Zoom и календарь — в посте об эфире «'+title+'».' +
+  await telegram(env,'sendMessage',{chat_id:id,parse_mode:'HTML',text:'<b>Анкета готова ✅</b>\n\nСсылка на Zoom и календарь — в посте об эфире «'+title+'».' +
     (invite ? ' Если ты ещё не в EdTech Club, сначала вступи в чат, затем открой пост.' : ''),reply_markup:{inline_keyboard:buttons}});
 }
 export async function edtechEvent(update,env,questions,save) {
@@ -68,18 +73,21 @@ export async function edtechEvent(update,env,questions,save) {
   if (msg?.chat?.type!=='private' || !from || String(msg.chat.id)!==String(from.id)) return false;
   const id=from.id, text=(msg.text || '').trim(), test=String(id)===String(env.ADMIN_ID);
   const start=!cq && /^\/start(?:@\w+)?(?:\s+(\S+))?$/.exec(text);
+  if (cq && cq.data!==resume && !cq.data?.startsWith('gc402_skip_')) return false;
+  const current=await env.KV.get(key(id),'json');
+  if (start) await clearSkip(env,id,current?.skipMessageId);
   if (start && start[1]===entry) {
     const known=!test && !!await env.KV.get('mod:anketa:edtech:'+id);
     await sendCover(env,id,known);
     if (known) { await cancelReminder(env,id); await sendPost(env,id); await env.KV.delete(key(id)); return true; }
-  } else if (cq && cq.data!==resume && !cq.data?.startsWith('gc402_skip_')) return false;
-  const current=await env.KV.get(key(id),'json');
+  }
   if (start && start[1]!==entry) {
     if (current) { await cancelReminder(env,id); await env.KV.delete(key(id)); }
     return false;
   }
   if (!start && !current) {
     if (cq) await telegram(env,'answerCallbackQuery',{callback_query_id:cq.id,text:'Эта анкета уже закрыта.'});
+    if (cq?.data?.startsWith('gc402_skip_')) await clearSkip(env,id,msg.message_id);
     return !!cq;
   }
   if (!cq && !start && text.startsWith('/')) return false;
@@ -94,11 +102,16 @@ export async function edtechEvent(update,env,questions,save) {
     const q=questions[state.step];
     if (cq) {
       await telegram(env,'answerCallbackQuery',{callback_query_id:cq.id});
-      if (q.required || cq.data!=='gc402_skip_'+state.step) return true;
+      if (q.required || cq.data!=='gc402_skip_'+state.step || (state.skipMessageId && state.skipMessageId!==msg.message_id)) {
+        await clearSkip(env,id,msg.message_id);
+        return true;
+      }
     } else if (!text || (q.required && text.length<2)) {
       await telegram(env,'sendMessage',{chat_id:id,text:'Ответь, пожалуйста, текстом'+(q.required?' и чуть подробнее.':'.')});
       return true;
     }
+    if (!q.required) await clearSkip(env,id,state.skipMessageId || cq?.message.message_id);
+    delete state.skipMessageId;
     if (state.step===0) await cancelReminder(env,id);
     state.answers[q.key]=cq || text==='-' ? '' : text.slice(0,1500);
     state.step++;
@@ -113,9 +126,10 @@ export async function edtechEvent(update,env,questions,save) {
     await sendPost(env,id);
     await env.KV.delete(key(id));
   } else {
-    await env.KV.put(key(id),JSON.stringify(state),{expirationTtl:7*86400});
     const q=questions[state.step];
-    await telegram(env,'sendMessage',{chat_id:id,text:q.text,...(q.required?{}:{reply_markup:{inline_keyboard:[[{text:'Пропустить',callback_data:'gc402_skip_'+state.step}]]}})});
+    const prompt=await telegram(env,'sendMessage',{chat_id:id,text:q.text,...(q.required?{}:{reply_markup:{inline_keyboard:[[{text:'Пропустить',callback_data:'gc402_skip_'+state.step}]]}})});
+    if (!q.required) state.skipMessageId=prompt.message_id;
+    await env.KV.put(key(id),JSON.stringify(state),{expirationTtl:7*86400});
     if (state.step===0 && start && (!current || test)) {
       const due=Date.now()+twoHours;
       if (due<eventStartsAt) await dbQuery(env,'INSERT OR REPLACE INTO edtech_402_reminders(user_id,due_at) VALUES(?,?)',String(id),due).run();

@@ -21,10 +21,10 @@ test('email registration delivers its private post only after the form and isola
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     const method=url.split('/').pop(), data=options.body instanceof FormData?options.body:JSON.parse(options.body);
     calls.push({method,data});
-    return Response.json({ok:true,result:method==='getChat'?{invite_link:'https://t.me/+example'}:{}});
+    return Response.json({ok:true,result:method==='getChat'?{invite_link:'https://t.me/+example'}:method==='sendMessage'?{message_id:calls.length}:{}});
   });
   const save=async(e,club,id,from,answers)=>{saved.push({id,answers});rows.set('mod:anketa:'+club+':'+id,JSON.stringify({answers}));};
-  const run=(id,text,callback)=>{const from={id,username:'tester'},message={from,chat:{type:'private',id},text};
+  const run=(id,text,callback,message_id)=>{const from={id,username:'tester'},message={from,message_id,chat:{type:'private',id},text};
     return edtechEvent(callback?{callback_query:{from,message,id:'cb',data:callback}}:{message},env,fields,save);};
   for(const id of [1,2]){
     calls.length=0;
@@ -48,10 +48,15 @@ test('email registration delivers its private post only after the form and isola
     await runEdtechReminders({scheduledTime:due},env);
     assert.equal(calls.at(-1).data.text,'Вопросы?');
     assert.ok(!JSON.stringify(calls).includes('/286/402'));
-    await run(id,'','gc402_skip_2');
+    const promptId=calls.length;
+    if (id===1) await run(id,'','gc402_skip_2',promptId);
+    else await run(id,'Мой вопрос');
+    assert.deepEqual(calls.find(c=>c.method==='editMessageReplyMarkup').data,{chat_id:id,message_id:promptId,reply_markup:{inline_keyboard:[]}});
+    assert.match(calls.at(-1).data.text,/^<b>Анкета готова ✅<\/b>/);
+    assert.equal(calls.at(-1).data.parse_mode,'HTML');
     assert.equal(calls.at(-1).data.reply_markup.inline_keyboard[0][0].url,'https://t.me/c/3803744801/286/402');
   }
-  assert.deepEqual(saved,[{id:2,answers:{name:'Имя',telegram:'@tester',questions:''}}]);
+  assert.deepEqual(saved,[{id:2,answers:{name:'Имя',telegram:'@tester',questions:'Мой вопрос'}}]);
   assert.deepEqual(JSON.parse(rows.get('mod:anketa:edtech:1')),existing);
   await run(1,'/start gc_edtech_402');assert.equal(calls.at(-1).data.text,'Имя?');
   await run(1,'/start mod_edtech');assert.equal(await run(1,'ответ'),false);
