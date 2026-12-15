@@ -7,7 +7,7 @@ import {telegramParts} from './owner-preview/transport.js';
 
 function setup(t) {
   const local=new DatabaseSync(':memory:');
-  for(const name of ['0001_owner_preview','0002_crm','0005_public_registration','0006_public_reminders'])
+  for(const name of ['0001_owner_preview','0002_crm','0005_public_registration','0006_public_reminders','0008_event_form_import'])
     local.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
   const all=[],kv=new Map();let seq=40;
   const db={prepare(sql){
@@ -43,7 +43,7 @@ function setup(t) {
   const message=(id,text,extra={})=>({update_id:++seq,message:{message_id:seq,chat:{id,type:'private'},from:{id,first_name:'Иван'},text,...extra}});
   const send=(id,text,extra)=>ownerUpdate(message(id,text,extra),env);
   const callback=(id,data,messageId=last(id)?.message_id)=>({update_id:++seq,callback_query:{id:String(seq),from:{id},data,message:{chat:{id,type:'private'},message_id:messageId}}});
-  const click=(id,label)=>{const b=markup(id,label);assert.ok(b?.callback_data,label);return ownerUpdate(callback(id,b.callback_data),env);};
+  const click=(id,label,identity)=>{const b=markup(id,label);assert.ok(b?.callback_data,label);const update=callback(id,b.callback_data);Object.assign(update.callback_query.from,identity);return ownerUpdate(update,env);};
   return {local,all,env,kv,put,booking,state,last,markup,message,send,callback,click};
 }
 test('both public links share one registration; catalog edits its original message and preserves the snapshot',async t=>{
@@ -119,4 +119,16 @@ test('long Telegram paragraphs retain HTML escaping, formatting and valid UTF-16
   assert.ok(chunks.length>1);
   assert.equal(chunks.map(x=>x.slice(3,-4)).join(''),text);
   assert.ok(chunks.every(x=>x.startsWith('<b>')&&x.endsWith('</b>')));
+});
+test('free event reuses imported answers for the matching Telegram user and keeps newer replies',async t=>{
+  const x=setup(t),id=555,identity={username:'Example_User',first_name:'Пётр',last_name:'Иванов'};
+  x.local.prepare('INSERT INTO event_form_import VALUES(?,?,?,NULL)').run('example_user','Иванов Петр',JSON.stringify({project:'Проект из формы',issue:'Старая задача',help:'Цель из формы'}));
+  x.local.prepare('INSERT INTO crm_people(id,answers) VALUES(?,?)').run(String(id),JSON.stringify({issue:'Новая задача'}));
+  for (const [user,person] of [[556,{...identity,first_name:'Юрий'}],[id,identity],[557,identity]]) {
+    await x.send(user,'/start yadro_event_assistant-dec20');
+    await x.click(user,'Да, смогу',person);await x.click(user,'Прийти на встречу гостем',person);
+    if(user!==id){assert.equal(x.state(user).flow.profile.project,'');continue;}
+    assert.equal(x.state(user).flow.step,'profile_review');
+    assert.deepEqual(x.state(user).flow.profile,{project:'Проект из формы',issue:'Новая задача',help:'Цель из формы'});
+  }
 });
