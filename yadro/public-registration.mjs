@@ -57,7 +57,22 @@ async function state(env,id,create=false) {
   flow.guestUsed=results.some(b=>b.kind==='guest'&&b.status==='attended');
   return {...s,flow,revision:row.revision};
 }
-async function access(env,id,f) {
+const nameWords = name => String(name || '').toLowerCase().replaceAll('ё','е').match(/[\p{L}]+/gu) || [];
+
+async function importedAnswers(db,id,from) {
+  const linked=await stmt(db,'SELECT answers FROM event_form_import WHERE telegram_id=?',id).first();
+  if (linked) return JSON.parse(linked.answers);
+  if (!from.username) return {};
+  const username=from.username.toLowerCase();
+  const candidate=await stmt(db,'SELECT name FROM event_form_import WHERE username=? AND telegram_id IS NULL',username).first();
+  if (!candidate) return {};
+  const names=nameWords(from.first_name+' '+(from.last_name||''));
+  const expected=nameWords(candidate.name);
+  if (!expected.length || !expected.every(word=>names.includes(word))) return {};
+  const bound=await stmt(db,'UPDATE OR IGNORE event_form_import SET telegram_id=? WHERE username=? AND telegram_id IS NULL RETURNING answers',id,username).first();
+  return bound ? JSON.parse(bound.answers) : {};
+}
+async function access(env,id,f,from) {
   const [person,user,legacy]=await Promise.all([
     stmt(env.YADRO_REVIEW_DB,'SELECT stage,core_joined,answers FROM crm_people WHERE id=?',id).first(),
     env.KV.get('user:'+id,'json'), hasHistoricalVisit(env,id),
@@ -69,7 +84,8 @@ async function access(env,id,f) {
   f.guestUsed ||= legacy;
   let saved={}; try{saved=JSON.parse(person?.answers||'{}');}catch{}
   const old=fields.some(k=>!f.profile[k]&&!saved[k])?await previousProfile(env.KV,id):{};
-  for(const k of fields)if(!f.profile[k])f.profile[k]=String(saved[k]||old[k]||'').slice(0,1200);
+  const imported=fields.some(k=>!f.profile[k]&&!saved[k]&&!old[k])?await importedAnswers(env.YADRO_REVIEW_DB,id,from):{};
+  for(const k of fields)if(!f.profile[k])f.profile[k]=String(saved[k]||old[k]||imported[k]||'').slice(0,1200);
 }
 function packed(s) {
   const {revision,flow:f,...meta}=s;
@@ -252,7 +268,7 @@ export async function publicUpdate(u,env) {
         let transient;
         try{
           if(action==='check')transient=await speak(env,id,'Проверяю, есть ли у тебя доступ к встречам…');
-          await Promise.all([access(env,id,f),transient?new Promise(r=>setTimeout(r,1050)):null]);
+          await Promise.all([access(env,id,f,from),transient?new Promise(r=>setTimeout(r,1050)):null]);
         }finally{if(transient?.message_id)await tg(env,'deleteMessage',{chat_id:id,message_id:transient.message_id}).catch(()=>{});}
         if(action==='check')verify(f,event);
         else if(!f.member&&f.guestUsed)f.step='restricted';
@@ -261,7 +277,7 @@ export async function publicUpdate(u,env) {
         if(f.step==='confirmed'&&before[event.id]?.status!=='registered')d.booking=event.title;
       }
     }else{
-      if(['join','about','offer'].includes(action))await access(env,id,f);
+      if(['join','about','offer'].includes(action))await access(env,id,f,from);
       change(f,action,value,events);
       if(action==='join'||action==='offer')d.interest=true;
       if(f.step==='checkout')d.payment=[from.first_name,from.last_name,from.username&&'@'+from.username].filter(Boolean).join(' ')||id;
