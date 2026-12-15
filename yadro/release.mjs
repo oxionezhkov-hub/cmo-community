@@ -12,7 +12,7 @@ const dir=join(root,'.wrangler','yadro-release');
 const account='db4d58ea02f7b78479cf98f3a55f0dd4';
 const workersAPI='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
 const endpoint=workersAPI+'scripts/cmo-razbory';
-const owned={'public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
+const owned={'edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 
 export async function multipart(bytes){
@@ -70,6 +70,10 @@ export function attachHooks(files){
   once(main,ownerGate);
   if (!main.includes(eventGate)) main=eventImport+'\n'+main.replace(ownerGate,eventGate+'\n    '+ownerGate);
   once(main,eventGate);once(main,eventImport);
+  const noticeImport='import {ownerNoticeTest} from "./edtech-notice-test.mjs";';
+  const noticeGate='if (verified && await ownerNoticeTest(update,env,ctx,{tg,sendHtml,sendEphemeral,groupNotice,questions:MOD_CLUBS.edtech.questions})) return new Response("OK");';
+  if (!main.includes(noticeGate)) main=noticeImport+'\n'+main.replace(eventGate,noticeGate+'\n    '+eventGate);
+  once(main,noticeGate);once(main,noticeImport);
   files.set('worker.js',Buffer.from(main));
   if(!main.includes(publicTimer)){
     if(main.includes(publicImports))throw Error('Partial public reminder integration.');
