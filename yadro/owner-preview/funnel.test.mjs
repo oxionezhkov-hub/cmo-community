@@ -18,3 +18,11 @@ test('text questions, one confirmed event card, guest attendance and resident ac
   openEvent(f,'second',events);beginForm(f,events[1]);assert.equal(f.step,'restricted');
   f.member=true;beginForm(f,events[1]);change(f,'confirm_profile',null,events);assert.equal(f.bookings.second,'registered');
 });
+
+test('community card links directly to the landing page before checkout',()=>{
+  const [card]=screens({...newFlow(),step:'about'},events,links);
+  assert.deepEqual(card.buttons[0],{label:'Подробнее о CMO Ядре',url:'https://cmo.pro/community'});
+  assert.equal(card.buttons[1].action,'offer');
+  assert.equal(card.buttons[2].url,links.contact);
+  assert.equal(card.buttons[3].label,'Личный кабинет');
+});
