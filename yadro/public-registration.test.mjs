@@ -104,10 +104,10 @@ test('confirmed guest attendance restricts future registration; active residents
   await x.click(id,'Перейти к оплате');assert.match(x.last(id).caption,/5 000/);assert.match(x.last(100).text,/Telegram ID 110/);
   x.kv.set('user:'+id,{approved:true,email:'user@cmo.pro'});
   await x.send(id,direct);await x.click(id,'Да, смогу');
-  for(const text of ['Проект','Запрос','Помощь'])await x.send(id,text);
+  assert.equal(x.state(id).flow.step,'confirmed');
   assert.equal(x.booking(id,'next').kind,'member');
   assert.match(x.last(id).caption,/zoom\.us\/j\/987654321/);
-  await x.send(id,'/start yadro_event_third');await x.click(id,'Да, смогу');await x.click(id,'Всё верно');
+  await x.send(id,'/start yadro_event_third');await x.click(id,'Да, смогу');
   assert.equal(x.booking(id,'third').status,'registered');
   assert.equal(await x.send(id,'/start yadro_test'),false);
   await x.send(id,'/start yadro_event_draft');assert.match(x.last(id).text,/Запись на эту встречу закрыта/);
@@ -132,15 +132,16 @@ test('free event reuses imported answers for the matching Telegram user and keep
     assert.deepEqual(x.state(user).flow.profile,{project:'Проект из формы',issue:'Новая задача',help:'Цель из формы'});
   }
 });
-test('partial member profiles explain saved fields and count only unanswered questions',async t=>{
+test('partial guest profiles explain saved fields and count only unanswered questions',async t=>{
   const x=setup(t);
   for(const id of [601,602]){
     const answers=id===601?{project:'A & B',help:'Совет'}:{issue:'Продажи'};
-    x.local.prepare('INSERT INTO crm_people(id,stage,core_joined,answers) VALUES(?,6,1,?)').run(String(id),JSON.stringify(answers));
+    x.local.prepare('INSERT INTO crm_people(id,stage,core_joined,answers) VALUES(?,1,0,?)').run(String(id),JSON.stringify(answers));
     await x.send(id,'/start yadro_event_next');
     await x.click(id,'Да, смогу');
+    await x.click(id,'Прийти на встречу гостем');
     const intro=x.all.filter(m=>m.method==='sendMessage').at(-2).text;
-    assert.match(intro,/Ты в CMO Ядре/);
+    assert.doesNotMatch(intro,/Ты в CMO Ядре/);
     if(id===601){
       assert.match(intro,/2 из 3 полей.*A &amp; B.*Совет.*один вопрос/s);
       assert.match(x.last(id).text,/Текущая задача/);
@@ -152,4 +153,29 @@ test('partial member profiles explain saved fields and count only unanswered que
       assert.match(x.last(id).text,/Какая помощь нужна \(2 из 2\)/);
     }
   }
+});
+test('guest can restart, cancel and replace all saved answers; members skip profile review',async t=>{
+  const x=setup(t),id=777,answers={project:'Старый проект',issue:'Старая задача',help:'Совет'};
+  x.local.prepare('INSERT INTO crm_people(id,answers) VALUES(?,?)').run(String(id),JSON.stringify(answers));
+  await x.send(id,'/start yadro_event_next');
+  await x.click(id,'Да, смогу');
+  await x.click(id,'Прийти на встречу гостем');
+  await x.click(id,'Начать заново');
+  await x.send(id,'Черновик');
+  assert.match(x.last(id).text,/2 из 3/);
+  await x.click(id,'Отменить регистрацию');
+  await x.click(id,'Прийти на встречу гостем');
+  assert.deepEqual(x.state(id).flow.profile,answers);
+  await x.click(id,'Начать заново');
+  await x.send(id,'Другое');
+  await x.click(id,'Начать заново');
+  assert.match(x.last(id).text,/1 из 3/);
+  for(const answer of ['Новый проект','Новая задача','Разбор'])await x.send(id,answer);
+  assert.deepEqual(x.state(id).flow.profile,{project:'Новый проект',issue:'Новая задача',help:'Разбор'});
+  assert.equal(x.booking(id,'next').kind,'guest');
+  x.local.prepare('UPDATE crm_people SET stage=6,core_joined=1 WHERE id=?').run(String(id));
+  await x.send(id,'/start yadro_event_third');
+  await x.click(id,'Да, смогу');
+  assert.equal(x.booking(id,'third').kind,'member');
+  assert.match(x.last(id).caption,/Твоя запись подтверждена/);
 });
