@@ -132,3 +132,24 @@ test('free event reuses imported answers for the matching Telegram user and keep
     assert.deepEqual(x.state(user).flow.profile,{project:'Проект из формы',issue:'Новая задача',help:'Цель из формы'});
   }
 });
+test('partial member profiles explain saved fields and count only unanswered questions',async t=>{
+  const x=setup(t);
+  for(const id of [601,602]){
+    const answers=id===601?{project:'A & B',help:'Совет'}:{issue:'Продажи'};
+    x.local.prepare('INSERT INTO crm_people(id,stage,core_joined,answers) VALUES(?,6,1,?)').run(String(id),JSON.stringify(answers));
+    await x.send(id,'/start yadro_event_next');
+    await x.click(id,'Да, смогу');
+    const intro=x.all.filter(m=>m.method==='sendMessage').at(-2).text;
+    assert.match(intro,/Ты в CMO Ядре/);
+    if(id===601){
+      assert.match(intro,/2 из 3 полей.*A &amp; B.*Совет.*один вопрос/s);
+      assert.match(x.last(id).text,/Текущая задача/);
+      assert.doesNotMatch(x.last(id).text,/из 3/);
+    }else{
+      assert.match(intro,/Продажи.*два вопроса/s);
+      assert.match(x.last(id).text,/Проект \(1 из 2\)/);
+      await x.send(id,'Проект');
+      assert.match(x.last(id).text,/Какая помощь нужна \(2 из 2\)/);
+    }
+  }
+});

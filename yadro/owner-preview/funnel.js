@@ -41,6 +41,7 @@ export function beginForm(f,event){
   if(other&&!f.member){f.step='existing';return;}
   if(['registered','waitlist'].includes(f.bookings[event.id])){f.step=f.bookings[event.id]==='registered'?'confirmed':'waitlist';return;}
   const missing=fieldsMissing(f);f.step=missing[0]||'profile_review';
+  f.questionCount=missing.length;
   f.introPending=!!missing.length;
 }
 export function openEvent(f,id,events,announcement=false){
@@ -111,8 +112,17 @@ export function screens(f,events,links,apple){
   const schedule=more.length?more.map(item=>'<b>'+escape(item.title)+'</b>\n'+(item.speaker?'Встречу проведёт '+escape(item.speaker)+'\n':'')+dateText(item)).join('\n\n'):'Следующие даты появятся в афише.';
   const calLinks = e ? [link('Zoom',e.zoom),link('Google Календарь',googleCalendarURL(e)),link('Apple Календарь',apple)].filter(Boolean).join(' · ') : '';
   if(fields.includes(f.step)){
-    const current=card(label[f.step]+' ('+(fields.indexOf(f.step)+1)+' из 3)',q[f.step],[button('Отменить регистрацию','cancel_form')],{input:true});
-    return f.introPending?[card('','Хорошо, давай тебя зарегистрируем на мероприятие. Ответь на несколько вопросов.'),current]:[current];
+    const missing=fieldsMissing(f);
+    const total=Math.max(missing.length,f.questionCount || 0);
+    const number=total>1 ? ' ('+(total-missing.length+1)+' из '+total+')' : '';
+    const current=card(label[f.step]+number,q[f.step],[button('Отменить регистрацию','cancel_form')],{input:true});
+    if(!f.introPending) return [current];
+    const saved=fields.filter(k=>!missing.includes(k));
+    const greeting=f.member?'Ты в CMO Ядре. ':'';
+    if(!saved.length) return [card('',greeting+'Чтобы записаться на встречу, ответь на три вопроса.'),current];
+    const summary=saved.map(k=>'✓ <b>'+label[k]+'</b> — '+escape(f.profile[k])).join('\n');
+    const left=missing.length===1?'Остался один вопрос.':'Осталось два вопроса.';
+    return [card('',greeting+'В твоей анкете уже заполнено '+saved.length+' из 3 полей.\n\n'+summary+'\n\n'+left),current];
   }
   switch(f.step){
     case 'pick_fresh':{const choices=starts(events);return [card('Новый гость',choices.length?'Выбери предстоящую встречу, на которую хочет записаться гость.':'В афише пока нет предстоящих встреч.',choices.map(item=>button(dateText(item)+' · '+item.title,'open:'+item.id)))];}
