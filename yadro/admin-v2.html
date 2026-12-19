@@ -16,6 +16,12 @@
 @media(max-width:545px){.compact-table table{white-space:normal}.compact-table thead{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}.compact-table tbody,.compact-table td{display:block}.compact-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px;padding:11px 12px;border-bottom:1px solid var(--line);align-items:center}.compact-table tbody tr:last-child,.compact-table td{border-bottom:0}.compact-table td{padding:0;min-width:0;font-size:13px}.compact-table td:first-child,.compact-table td[colspan]{grid-column:1/-1}.compact-table td:first-child{margin-bottom:3px}.compact-table .user-meta strong,.compact-table .event strong{font-size:15px;overflow-wrap:anywhere}.compact-table .user-meta>*{white-space:normal}.compact-table td[data-caption]::before{display:block;content:attr(data-caption);color:var(--muted);font-size:11px}}
 @media(prefers-reduced-motion:no-preference){.button,.nav button,.tab{transition:background .16s ease,color .16s ease}}
 [hidden]{display:none!important}.login-screen{display:grid;place-items:center;min-height:100dvh;padding:18px}.login-card{display:grid;gap:15px;width:min(100%,430px);padding:24px}.login-code{background:#f8f3f0;padding:12px;border-radius:9px;display:grid;gap:4px}.login-code strong{font:650 24px/1.2 ui-monospace,"SFMono-Regular",monospace;letter-spacing:.1em}.login-note:empty{display:none}.logout{margin-top:16px;background:transparent}.login-card .button{width:max-content}.login-card .button.primary{width:100%}.login-card h1{font-size:27px}@media(max-width:670px){.logout{margin:2px 0 0 auto;min-height:29px;display:flex}}
+ .dialog-users .user-row{display:block}
+ .composer{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.composer textarea.field{flex:1 1 190px;min-height:54px;resize:vertical}
+.composer .error{flex-basis:100%;margin:0}.composer .error:empty{display:none}
+.message.admin{justify-self:end;background:var(--accent-bg);border-color:#f5dbce}
+.user-row time{display:block;text-align:left;font-size:12px;margin:4px 0 0 46px}
 </style>
 </head>
 <body>
@@ -54,6 +60,7 @@ const when = value => Number.isFinite(+asDate(value)) ? moscowDate.format(asDate
 const dateInput = value => Number.isFinite(+asDate(value)) ? new Date(+asDate(value)+10800000).toISOString().slice(0,16) : '';
 const dateValue = value => Number.isFinite(+asDate(value)) ? +asDate(value) : 0;
 const app = { page:'events', events:[], users:[], loaded:{events:false,users:false}, loading:{events:false,users:false}, errors:{}, user:'', userTab:'list', sort:'active', query:'', dialogQuery:'', history:{id:'',rows:[],more:false,loading:false,error:''}, toastTimer:null };
+const drafts=new Map(),sending=new Set();
 const login = { authenticated:false, challenge:null, timer:null, busy:false, polling:false };
 const loginChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('cmo-yadro-admin-session') : null;
 const labels = {blocked:'Заблокирован',active:'Доступен',unknown:'Неизвестно'};
@@ -134,24 +141,72 @@ function usersView(){
   return title+tabs+'<div class="tools">'+search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
 }
 function dialogUsers(){
-  const users=matching(app.users,app.dialogQuery).sort((a,b)=>dateValue(b.last_active)-dateValue(a.last_active)||nameOf(a).localeCompare(nameOf(b),'ru'));
-  return users.length?users.map(user=>'<button type="button" class="user-row" data-action="select-user" data-value="'+esc(userKey(user))+'" aria-pressed="'+(userKey(user)===app.user)+'">'+person(user)+'</button>').join(''):blank(app.dialogQuery?'По этому запросу никого нет.':'Пользователей пока нет.');
+  const users=matching(app.users,app.dialogQuery).sort((a,b)=>dateValue(b.dialog_at)-dateValue(a.dialog_at)||nameOf(a).localeCompare(nameOf(b),'ru'));
+  return users.length?users.map(user=>'<button type="button" class="user-row" data-action="select-user" data-value="'+esc(userKey(user))+'" aria-pressed="'+(userKey(user)===app.user)+'">'+person(user)+(user.dialog_at?'<time class="muted">'+esc(when(user.dialog_at))+'</time>':'')+'</button>').join(''):blank(app.dialogQuery?'По этому запросу никого нет.':'Пользователей пока нет.');
 }
 const mediaLabels={voice:'Голосовое сообщение',video:'Видео',video_note:'Видеосообщение',photo:'Фото',document:'Файл',audio:'Аудио',animation:'Анимация',sticker:'Стикер'};
 function message(row){
-  const names={user:'Пользователь',bot:'Бот',system:'Система'};
+  if(row.direction==='admin'&&!row.body)row={...row,body:'Доставка не подтверждена'};
+  const names={user:'Пользователь',bot:'Бот',admin:'Администратор',pending:'Отправка',system:'Система'};
   const direction=Object.hasOwn(names,row.direction)?row.direction:'system';
   const ref=row.ref==null?'':String(row.ref);
   return '<article class="message '+direction+'"><div class="message-header"><strong>'+names[direction]+'</strong><time class="muted">'+esc(when(row.ts))+'</time>'+(ref?'<button type="button" class="message-ref" data-action="copy" data-value="'+esc(ref)+'" aria-label="Скопировать ref '+esc(ref)+'" title="Скопировать">'+esc(ref)+'</button>':'')+'</div>'+(row.body?'<p>'+esc(row.body)+'</p>':'')+(row.kind&&ref?'<div class="attachment">'+action(mediaLabels[row.kind]||'Вложение','media',{value:ref,type:'small'})+'</div>':'')+'</article>';
 }
 function historyView(){
   const {rows,more,loading,error}=app.history;
-  return (more?'<div class="more">'+action(loading?'Загрузка…':'Загрузить предыдущие','older',{type:'small',aria:loading?' disabled':''})+'</div>':'')+(error?blank(error,true):'')+rows.map(message).join('')+(!rows.length&&!error?blank(loading?'Загрузка…':'Сообщений пока нет.'): '');
+  const older=more?action(loading?'Загрузка…':'Загрузить предыдущие','older',{type:'small',aria:loading?' disabled':''}):'';
+  const empty=!rows.length&&!error?blank(loading?'Загрузка…':'Сообщений пока нет.'):'';
+  return (error?blank(error,true):'')+rows.map(message).join('')+empty+older;
+}
+function composer(user){
+  const id=userKey(user);
+  if(joined(user.blocked))return '<div class="composer muted">Пользователь заблокировал бота.</div>';
+  const busy=sending.has(id)?' disabled':'';
+  return '<form class="composer" data-form="reply" data-value="'+esc(id)+'">'+
+    '<textarea class="field" rows="2" name="text" maxlength="4096" required aria-label="Сообщение" placeholder="Написать от имени бота…"'+busy+'>'+esc(drafts.get(id)?.text||'')+'</textarea>'+
+    '<button type="submit" class="button primary"'+busy+'>Отправить</button><p class="error" role="alert"></p></form>';
+}
+async function sendReply(form,{text}){
+  const id=form.dataset.value;
+  if(sending.has(id)||id!==app.user)return;
+  if(!text.trim())throw new Error('Введи сообщение.');
+  const draft=drafts.get(id);
+  const requestId=draft?.requestId||crypto.randomUUID();
+  drafts.set(id,{text,requestId});
+  sending.add(id);
+  form.elements.text.disabled=true;
+  try{
+    const {row}=await api('dialogs','POST',{id,text,requestId});
+    drafts.delete(id);
+    const user=app.users.find(u=>userKey(u)===id);
+    if(user)user.dialog_at=row.ts;
+    if(app.history.id===id){
+      app.history.rows=[row,...app.history.rows.filter(r=>r.seq!==row.seq)];
+      app.history.error='';
+    }
+    toast('Сообщение отправлено');
+  }finally{
+    sending.delete(id);
+    if(app.page==='dialogs'&&login.authenticated){
+      const active=$('.composer[data-form="reply"]');
+      if(active?.dataset.value===id){
+        active.elements.text.disabled=false;
+        active.elements.text.value=drafts.get(id)?.text||'';
+        active.querySelector('button').disabled=false;
+        if(!drafts.has(id)){
+          $('#history').innerHTML=historyView();
+          $('#history').scrollTop=0;
+        }
+      }
+      const list=$('#dialog-users');
+      if(list){list.innerHTML=dialogUsers();showAvatars(list);if(app.user===id&&!drafts.has(id))list.scrollTop=0;}
+    }
+  }
 }
 function dialogContent(){
   const user=selected();
   if(!user)return '<div class="panel">'+blank('Выбери пользователя слева, чтобы открыть его переписку.')+'</div>';
-  return '<section class="panel" aria-label="Переписка"><header class="panel-header">'+person(user)+action('Данные пользователя','user-detail',{type:'small',value:userKey(user)})+'</header><div class="messages" id="history" aria-live="polite">'+historyView()+'</div></section>';
+  return '<section class="panel" aria-label="Переписка"><header class="panel-header">'+person(user)+action('Данные пользователя','user-detail',{type:'small',value:userKey(user)})+'</header>'+composer(user)+'<div class="messages"  id="history" aria-live="polite">'+historyView()+'</div></section>';
 }
 function dialogsView(){
   const title=head('Диалоги',action('Обновить','reload',{glyph:'refresh'}));
@@ -163,7 +218,7 @@ function render(){
   $('#nav').innerHTML=menu.map(([key,title,glyph])=>'<button type="button" data-action="nav" data-value="'+key+'"'+(app.page===key?' aria-current="page"':'')+'>'+icon(glyph)+title+'</button>').join('');
   $('#main').innerHTML={events:eventsView,users:usersView,dialogs:dialogsView}[app.page]();
   showAvatars($('#main'));
-  const history=$('#history');if(history)history.scrollTop=history.scrollHeight;
+
 }
 function toast(text){const el=$('#toast');el.textContent=text;clearTimeout(app.toastTimer);app.toastTimer=setTimeout(()=>{el.textContent='';},3500);}
 async function request(path,method='GET',body){
@@ -176,6 +231,7 @@ async function request(path,method='GET',body){
 async function api(path,method,body){return (await request(path,method,body)).json();}
 function showLogin(note=''){
   clearTimeout(login.timer);
+  drafts.clear();
   login.authenticated=false;login.challenge=null;
   if($('#modal').open)$('#modal').close();
   $('#layout').hidden=true;$('#login').hidden=false;
@@ -269,22 +325,23 @@ const portraitObserver=new IntersectionObserver(entries=>{
 async function fetchHistory(id,older=false){
   const target=app.history;
   if(target.id!==id||target.loading||older&&!target.more)return;
-  const box=$('#history'),prevHeight=box?.scrollHeight||0,prevTop=box?.scrollTop||0;
+  const box=$('#history'),prevTop=box?.scrollTop||0;
   target.loading=true;target.error='';
   if(box)box.innerHTML=historyView();
   try {
-    const min=target.rows[0]?.seq;
+    const initial=new Set(target.rows);
+    const min=target.rows.at(-1)?.seq;
     const path='dialogs?id='+encodeURIComponent(id)+(older&&min!=null?'&before='+encodeURIComponent(min):'');
     const data=await api(path);
     if(!Array.isArray(data.rows))throw new Error('Сервер вернул неполную историю.');
-    const old=older?target.rows:[];
-    target.rows=[...new Map([...data.rows,...old].map(row=>[String(row.seq),row])).values()].sort((a,b)=>Number(a.seq)-Number(b.seq));
+    const old=older?target.rows:target.rows.filter(r=>!initial.has(r));
+    target.rows=[...new Map([...data.rows,...old].map(row=>[String(row.seq),row])).values()].sort((a,b)=>dateValue(b.ts)-dateValue(a.ts)||Number(b.seq)-Number(a.seq));
     target.more=data.more===true;
   }catch(err){target.error=err.message;}
   finally{
     target.loading=false;
     const current=$('#history');
-    if(current&&app.history===target){current.innerHTML=historyView();current.scrollTop=older?current.scrollHeight-prevHeight+prevTop:current.scrollHeight;}
+    if(current&&app.history===target){current.innerHTML=historyView();current.scrollTop=older?prevTop:0;}
   }
 }
 async function chooseUser(id){
@@ -381,7 +438,7 @@ function userDetail(id){
   const about=listPairs([['Telegram ID',user.id],['Имя',user.name],['Username',user.username?handleOf(user):'—'],['О себе',user.bio],['Доставка',delivery],['Последняя активность',when(user.last_active)]]);
   const progress=listPairs(steps.slice(1).map(([key,label])=>[label,joined(user[key])?'Да':'—']));
   const link=user.username&&/^\w{1,32}$/.test(String(user.username).replace(/^@/,''))?'<a class="button small" target="_blank" rel="noopener noreferrer" href="https://t.me/'+esc(String(user.username).replace(/^@/,''))+'">Профиль в Telegram</a>':'';
-  const convo=action('Диалог','select-user',{type:'small',value:id});
+  const convo=action('Написать','select-user',{type:'small',value:id});
   const status='<label>Этап<select name="stage" class="field">'+steps.map(([,label],i)=>'<option value="'+i+'"'+(stage(user)===i?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
   openModal('Данные пользователя','<form data-form="stage" data-value="'+esc(id)+'"><div class="detail">'+person(user,true)+'<div class="actions">'+convo+link+'</div>'+about+'<h3>Ответы анкеты</h3>'+answers(user.answers)+'<h3>Отметки этапов</h3>'+progress+'</div><div class="form">'+status+'<p class="error" role="alert"></p></div>'+modalButtons('Сохранить этап')+'</form>');
 }
@@ -450,11 +507,12 @@ async function importPaid(form,data){
   form.querySelector('.result').textContent=Object.entries(fields).filter(([key])=>Array.isArray(result[key])&&result[key].length).map(([key,name])=>name+' · '+result[key].map(item=>'@'+String(item).replace(/^@/,'')).join(', ')).join('\n')||'Совпадений нет.';
   await load('users',true);
 }
-const saves={event:saveEvent,stage:saveStage,paid:importPaid,links:saveLinks};
+const saves={reply:sendReply,event:saveEvent,stage:saveStage,paid:importPaid,links:saveLinks};
 async function navigate(page){
   if(!menu.some(([key])=>key===page))return;
   app.page=page;render();scrollTo(0,0);
-  await load(page==='events'?'events':'users');
+  await load(page==='events'?'events':'users',page==='dialogs');
+  if(page==='dialogs'&&selected())await chooseUser(app.user);
 }
 const actions={
   nav:navigate,
@@ -491,6 +549,7 @@ document.addEventListener('submit',async event=>{
 });
 document.addEventListener('input',event=>{
   const el=event.target;
+  if(el.closest('form[data-form=reply]'))drafts.set(el.form.dataset.value,{text:el.value});
   if(el.id==='user-search'){
     app.query=el.value;const box=$('#user-table');box.innerHTML=userRows();showAvatars(box);
   }else if(el.id==='dialog-search'){
