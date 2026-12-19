@@ -89,7 +89,7 @@ async function access(env,id,f,from) {
 }
 function packed(s) {
   const {revision,flow:f,...meta}=s;
-  return JSON.stringify({...meta,flow:{eventId:f.eventId,step:f.step,profile:f.profile,introPending:f.introPending}});
+  return JSON.stringify({...meta,flow:{eventId:f.eventId,step:f.step,profile:f.profile,introPending:f.introPending,questionCount:f.questionCount,member:f.member}});
 }
 function copyBookings(f) {
   return Object.fromEntries(Object.keys(f.bookings).map(id=>[id,{status:f.bookings[id],kind:f.bookingTypes[id],at:f.registeredAt[id]}]));
