@@ -2,15 +2,15 @@ import {readYadroLinks} from './admin-v2.mjs';
 import {previousProfile} from './legacy-profile.js';
 import {hasHistoricalVisit} from './public-events.mjs';
 import {isPublicEvent, publicCatalogScreen, snapshotPublicEvents} from './public-catalog.js';
-import {beginForm, change, escape, normalizeFlow, openEvent, screens} from './owner-preview/funnel.js';
+import {beginForm, discardRestart, change, escape, normalizeFlow, openEvent, screens} from './owner-preview/funnel.js';
 import {calendarURL, crmStage, origin, postCard, tg, transcribe} from './owner-preview/transport.js';
 
 const fields = ['project','issue','help'];
 const inputs = [...fields,'profile_review'];
 const allowed = {
   catalog:['yadro_choose'], event:['check'], gate:['guest','join'], restricted:['join'],
-  project:['cancel_form'], issue:['cancel_form'], help:['cancel_form'],
-  profile_review:['confirm_profile','cancel_form'], existing:['existing'], cancelled:['calendar'],
+  project:['restart_form','cancel_form'], issue:['restart_form','cancel_form'], help:['restart_form','cancel_form'],
+  profile_review:['confirm_profile','restart_form','cancel_form'], existing:['existing'], cancelled:['calendar'],
   member:['calendar'], about:['offer'], past:['calendar','about'], unavailable:['calendar'],
 };
 const office = origin + '/app';
@@ -82,6 +82,7 @@ async function access(env,id,f,from) {
     f.member=user.approved===true && !user.stoppedAt && !stopped.some(email=>String(email).toLowerCase()===String(user.email||'').toLowerCase());
   }else f.member=Boolean(person?.core_joined && person.stage===6);
   f.guestUsed ||= legacy;
+  if(f.member || f.previousProfile)return;
   let saved={}; try{saved=JSON.parse(person?.answers||'{}');}catch{}
   const old=fields.some(k=>!f.profile[k]&&!saved[k])?await previousProfile(env.KV,id):{};
   const imported=fields.some(k=>!f.profile[k]&&!saved[k]&&!old[k])?await importedAnswers(env.YADRO_REVIEW_DB,id,from):{};
@@ -89,7 +90,7 @@ async function access(env,id,f,from) {
 }
 function packed(s) {
   const {revision,flow:f,...meta}=s;
-  return JSON.stringify({...meta,flow:{eventId:f.eventId,step:f.step,profile:f.profile,introPending:f.introPending,questionCount:f.questionCount,member:f.member}});
+  return JSON.stringify({...meta,flow:{eventId:f.eventId,step:f.step,profile:f.profile,previousProfile:f.previousProfile,introPending:f.introPending,questionCount:f.questionCount,member:f.member}});
 }
 function copyBookings(f) {
   return Object.fromEntries(Object.keys(f.bookings).map(id=>[id,{status:f.bookings[id],kind:f.bookingTypes[id],at:f.registeredAt[id]}]));
@@ -250,6 +251,7 @@ export async function publicUpdate(u,env) {
   const d={update};s.delivery=d;s.active=true;
   const target=entry?.[2]||((action||'').startsWith('yadro_pick_')?action.slice(11):null);
   if(entry||target){
+    discardRestart(f);
     if(!target)list(s,events);
     else if(!events.some(e=>e.id===target&&isPublicEvent(e))){f.eventId=null;f.step='unavailable';}
     else{openEvent(f,target,events);d.event=events.find(e=>e.id===target).title;}
@@ -262,7 +264,7 @@ export async function publicUpdate(u,env) {
     if(action==='cancel'){
       if(!event||(!isPublicEvent(event)&&f.bookings[scoped]==='registered'))f.step='past';
       else change(f,action,scoped,events);
-    }else if(['check','guest','text','confirm_profile'].includes(action)){
+    }else if(['check','guest','text','confirm_profile','restart_form'].includes(action)){
       if(!isPublicEvent(event))f.step='unavailable';
       else{
         let transient;
@@ -270,10 +272,10 @@ export async function publicUpdate(u,env) {
           if(action==='check')transient=await speak(env,id,'Проверяю, есть ли у тебя доступ к встречам…');
           await Promise.all([access(env,id,f,from),transient?new Promise(r=>setTimeout(r,1050)):null]);
         }finally{if(transient?.message_id)await tg(env,'deleteMessage',{chat_id:id,message_id:transient.message_id}).catch(()=>{});}
-        if(action==='check')verify(f,event);
+        if(action==='check'||f.member)verify(f,event);
         else if(!f.member&&f.guestUsed)f.step='restricted';
         else change(f,action,value,events);
-        if(['text','confirm_profile'].includes(action)&&['confirmed','waitlist'].includes(f.step))d.answers=true;
+        if(!f.member&&['text','confirm_profile'].includes(action)&&['confirmed','waitlist'].includes(f.step))d.answers=true;
         if(f.step==='confirmed'&&before[event.id]?.status!=='registered')d.booking=event.title;
       }
     }else{

@@ -34,17 +34,26 @@ export function reserve(f,event){
   f.registeredAt[event.id]=new Date().toISOString();
   f.step=event.waitlist?'waitlist':'confirmed';
 }
+export function discardRestart(f){
+  if(f.previousProfile){
+    f.profile=f.previousProfile;
+    delete f.previousProfile;
+  }
+}
 export function beginForm(f,event){
+  discardRestart(f);
   if(!event){f.step='calendar';return;}
   if(!f.member&&f.guestUsed){f.step='restricted';return;}
   const other=Object.keys(f.bookings).some(id=>['registered','waitlist'].includes(f.bookings[id])&&f.bookingTypes[id]!=='member'&&id!==event.id);
   if(other&&!f.member){f.step='existing';return;}
   if(['registered','waitlist'].includes(f.bookings[event.id])){f.step=f.bookings[event.id]==='registered'?'confirmed':'waitlist';return;}
+  if(f.member){reserve(f,event);return;}
   const missing=fieldsMissing(f);f.step=missing[0]||'profile_review';
   f.questionCount=missing.length;
   f.introPending=!!missing.length;
 }
 export function openEvent(f,id,events,announcement=false){
+  discardRestart(f);
   const event=find(events,id);if(!event){f.step='calendar';return;}
   f.eventId=id;f.introPending=false;f.editing=false;
   f.step=announcement?'announce':'event';
@@ -75,7 +84,15 @@ export function change(f,action,value,events){
   if(['open','select'].includes(kind)){openEvent(f,String(v||f.eventId),events);return;}
   if(kind==='announce'){openEvent(f,String(v||f.eventId),events,true);return;}
   if(kind==='guest'){beginForm(f,ev);return;}
-  if(kind==='cancel_form'){f.editing=false;f.step=f.member?'event':'gate';return;}
+  if(kind==='restart_form' && (fields.includes(f.step)||f.step==='profile_review')){
+    f.previousProfile ??= f.profile;
+    f.profile=profiles();
+    f.questionCount=fields.length;
+    f.step=fields[0];
+    f.introPending=true;
+    return;
+  }
+  if(kind==='cancel_form'){discardRestart(f);f.editing=false;f.step=f.member?'event':'gate';return;}
   if(['cancel','reschedule'].includes(kind)){
     const id=String(v||f.eventId);
     if(['registered','waitlist'].includes(f.bookings[id]))f.bookings[id]='cancelled';
@@ -84,7 +101,7 @@ export function change(f,action,value,events){
   if(kind==='text'){
     const answer=String(v||'').trim().slice(0,1200);if(!answer)return;
     if(fields.includes(f.step)){f.profile[f.step]=answer;if(f.editing){f.editing=false;f.step='profile';return;}
-      const remaining=fieldsMissing(f);if(remaining.length)f.step=remaining[0];else reserve(f,ev);return;}
+      const remaining=fieldsMissing(f);if(remaining.length)f.step=remaining[0];else {reserve(f,ev);if(['confirmed','waitlist'].includes(f.step))delete f.previousProfile;}return;}
     if(f.step==='profile_review'){
       if(!/^(да|всё верно|все верно|без изменений|актуально)[.!]?$/iu.test(answer))f.profile.issue=answer;
       reserve(f,ev);
@@ -115,7 +132,7 @@ export function screens(f,events,links,apple){
     const missing=fieldsMissing(f);
     const total=Math.max(missing.length,f.questionCount || 0);
     const number=total>1 ? ' ('+(total-missing.length+1)+' из '+total+')' : '';
-    const current=card(label[f.step]+number,q[f.step],[button('Отменить регистрацию','cancel_form')],{input:true});
+    const current=card(label[f.step]+number,q[f.step],[button('Начать заново','restart_form'),button('Отменить регистрацию','cancel_form')],{input:true});
     if(!f.introPending) return [current];
     const saved=fields.filter(k=>!missing.includes(k));
     const greeting=f.member?'Ты в CMO Ядре. ':'';
@@ -132,7 +149,7 @@ export function screens(f,events,links,apple){
     }
     case 'gate':return [card('Не вижу тебя в комьюнити CMO Ядро','Встреча проходит для участников CMO Ядра.\n\n'+community+'\n\nМогу пригласить тебя гостем на ближайшее мероприятие. Попробуешь формат и потом решишь, вступать ли в Ядро.\n\nСогласен?',[button('Прийти на встречу гостем','guest'),button('Сразу вступить в CMO Ядро','join')],{image:coreImage})];
     case 'restricted':return [card('Ты уже был гостем Ядра','Следующие встречи доступны участникам закрытого комьюнити. Хочешь присоединиться?',[button('Вступить в CMO Ядро','join'),...contact,cabinet],{image:coreImage})];
-    case 'profile_review':return [card('Твоя анкета уже есть',fields.map(k=>'<b>'+label[k]+':</b> '+escape(f.profile[k])).join('\n')+'\n\nТвой запрос ещё актуален? Если изменился, напиши, с какой задачей придёшь.',[button('Всё верно','confirm_profile'),button('Отменить регистрацию','cancel_form')],{input:true})];
+    case 'profile_review':return [card('Твоя анкета уже есть',fields.map(k=>'<b>'+label[k]+':</b> '+escape(f.profile[k])).join('\n')+'\n\nТвой запрос ещё актуален? Если изменился, напиши, с какой задачей придёшь.',[button('Всё верно','confirm_profile'),button('Начать заново','restart_form'),button('Отменить регистрацию','cancel_form')],{input:true})];
     case 'profile':return [card('Твоя анкета',fields.map(k=>'<b>'+label[k]+':</b> '+escape(f.profile[k]||'Пока не заполнено')).join('\n'),fields.map(k=>button('Изменить: '+label[k],'edit:'+k)))];
     case 'confirmed':return [card(e?.title||'Встреча Ядра',(f.bookingTypes[f.eventId]==='member'?'Твоя запись подтверждена. Ждём тебя на встрече.':'Твоя запись подтверждена. Ждём тебя гостем на встрече.')+'\n\n'+date+'\n'+calLinks,[cabinet,button('Не смогу прийти','cancel:'+f.eventId)],{image:eventPicture(e)})];
     case 'morning':return [card('❗Не забудь, что сегодня ты записан на встречу',name+'\n\n'+escape(e?.description||'')+'\n\n'+date+'\n'+calLinks+'\n\nЕсли планы изменились, можно отменить запись на встречу.',[cabinet,button('Не смогу прийти','cancel:'+f.eventId)],{image:eventPicture(e)})];
