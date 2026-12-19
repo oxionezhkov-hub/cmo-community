@@ -161,7 +161,7 @@ async function registrationsAPI(request,env,url) {
 }
 async function usersAPI(request,db){
   if(request.method==='GET'){
-    const {results}=await db.prepare('SELECT '+columns+' FROM crm_people ORDER BY last_active DESC,id').all();
+    const {results}=await db.prepare('SELECT '+columns+", (SELECT MAX(ts) FROM crm_dialog WHERE id=crm_people.id AND direction IN ('bot','admin','user')) AS dialog_at FROM crm_people ORDER BY last_active DESC,id").all();
     return json({users:results.map(publicPerson)});
   }
   if(request.method!=='POST')fail(405,'Метод не поддерживается.');
@@ -202,13 +202,47 @@ async function paidAPI(request,db) {
   }
   return json(result);
 }
+async function sendReply(request,env) {
+  const db=env.YADRO_REVIEW_DB;
+  const body=await bodyJSON(request,32*1024);
+  const id=personID(body.id);
+  const text=typeof body.text==='string'?body.text.trim():'';
+  if(!text || text.length>4096)fail(422,'Введи сообщение до 4096 символов.');
+  if(!/^[a-f0-9-]{36}$/.test(body.requestId))fail(400,'Отсутствует номер отправки.');
+  const person=await db.prepare('SELECT blocked FROM crm_people WHERE id=?').bind(id).first();
+  if(!person)fail(404,'Пользователь не найден.');
+  if(person.blocked)fail(403,'Пользователь заблокировал бота.');
+  const ref='ADMIN-'+body.requestId;
+  const read=()=>db.prepare('SELECT seq,id,direction,ref,body,ts FROM crm_dialog WHERE id=? AND direction=? AND ref=?').bind(id,'admin',ref).first();
+  // Reserve before calling Telegram. A lost HTTP response must not trigger a second send.
+  const claim=await db.prepare("INSERT OR IGNORE INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,'admin',?,?,?)")
+    .bind(id,ref,'',new Date().toISOString()).run();
+  if(!claim.meta.changes){
+    const row=await read();
+    if(row?.body===text)return json({row});
+    fail(409,'Проверь историю диалога перед повторной отправкой.');
+  }
+  try {
+    await telegram(env,'sendMessage',{chat_id:id,text});
+  } catch(error) {
+    if(error instanceof Problem && error.status<500){
+      await db.prepare("DELETE FROM crm_dialog WHERE id=? AND direction='admin' AND ref=?").bind(id,ref).run();
+      if(error.status===403)await db.prepare('UPDATE crm_people SET blocked=1 WHERE id=?').bind(id).run();
+      throw error;
+    }
+    fail(502,'Нет подтверждения Telegram. Проверь диалог перед повторной отправкой.');
+  }
+  await db.prepare("UPDATE crm_dialog SET body=?,ts=? WHERE id=? AND direction='admin' AND ref=?")
+    .bind(text,new Date().toISOString(),id,ref).run();
+  return json({row:await read()});
+}
 async function dialogsAPI(request,db,url) {
   if(request.method!=='GET')fail(405,'Метод не поддерживается.');
   const id=personID(url.searchParams.get('id'));
   const cursor=url.searchParams.get('before');
   if(cursor!==null&&(!/^[1-9]\d{0,15}$/.test(cursor)||!Number.isSafeInteger(Number(cursor))))fail(400,'Некорректный курсор.');
-  const sql='SELECT d.seq,d.id,d.direction,d.ref,d.body,d.ts,m.kind FROM crm_dialog d LEFT JOIN crm_user_media m ON d.direction=\'user\' AND m.id=d.id AND m.ref=d.ref WHERE d.id=?'+(cursor?' AND d.seq<?':'')+' ORDER BY d.seq DESC LIMIT ?';
-  const params=cursor?[id,Number(cursor),DIALOG_PAGE+1]:[id,DIALOG_PAGE+1];
+  const sql='SELECT d.seq,d.id,d.direction,d.ref,d.body,d.ts,m.kind FROM crm_dialog d LEFT JOIN crm_user_media m ON d.direction=\'user\' AND m.id=d.id AND m.ref=d.ref WHERE d.id=?'+(cursor?' AND (d.ts,d.seq)<(SELECT ts,seq FROM crm_dialog WHERE id=? AND seq=?)':'')+' ORDER BY d.ts DESC,d.seq DESC LIMIT ?';
+  const params=cursor?[id,id,Number(cursor),DIALOG_PAGE+1]:[id,DIALOG_PAGE+1];
   const {results}=await db.prepare(sql).bind(...params).all();
   return json({rows:results.slice(0,DIALOG_PAGE).reverse(),more:results.length>DIALOG_PAGE});
 }
@@ -219,6 +253,11 @@ async function telegram(env,method,args) {
   if(response.status>=300 && response.status<400)fail(502,'Telegram временно недоступен.');
   const result=await response.json();
   if(!response.ok||!result.ok) {
+    if(method==='sendMessage'){
+      if(result.error_code===403 && /blocked by the user/i.test(result.description||''))fail(403,'Пользователь заблокировал бота.');
+      if(result.error_code===429)fail(429,'Telegram ограничил отправку. Попробуй позже.');
+      if([400,403,404].includes(result.error_code))fail(422,'Telegram не принял сообщение. Проверь, запускал ли пользователь бота.');
+    }
     if([400,403,404].includes(Number(result.error_code)))fail(404,'Файл недоступен.');
     if(Number(result.error_code)===429)fail(429,'Попробуй открыть файл позже.');
     fail(502,'Telegram временно недоступен.');
@@ -302,7 +341,7 @@ export async function adminPage(request,env,html) {
       case 'events':return await eventsAPI(request,db);
       case 'users':return await usersAPI(request,db);
       case 'paid':return await paidAPI(request,db);
-      case 'dialogs':return await dialogsAPI(request,db,url);
+      case 'dialogs':return request.method==='POST'?await sendReply(request,env):await dialogsAPI(request,db,url);
       case 'avatar':return await avatarAPI(request,db,env,url);
       case 'media':return await mediaAPI(request,db,env,url);
       default:fail(404,'Не найдено.');

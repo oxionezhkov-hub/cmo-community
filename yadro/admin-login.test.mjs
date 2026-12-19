@@ -218,6 +218,22 @@ test('two tabs consume one challenge, while another browser cannot use an approv
   const users = await browserRequest(env,tab1,PATH+'/api/users');
   assert.equal(users.status,200);
   assert.match(await users.text(),new RegExp(SENTINEL));
+  const reply={id:String(CONTACT),requestId:crypto.randomUUID(),text:'Привет! <тест>'};
+  const postReply=body=>browserRequest(env,tab1,PATH+'/api/dialogs',{method:'POST',body});
+  assert.equal((await postReply({...reply,text:' '})).status,422);
+  assert.equal((await postReply({...reply,id:'99999'})).status,404);
+  const sent=await postReply(reply);
+  assert.equal(sent.status,200);
+  const {row}=await sent.json();
+  assert.equal(row.direction,'admin');
+  assert.equal(row.body,reply.text);
+  assert.equal((await postReply(reply)).status,200);
+  assert.deepEqual(calls.filter(c=>c.method==='sendMessage'&&c.data.text===reply.text).map(c=>c.data.chat_id),[reply.id]);
+  const history=await (await browserRequest(env,tab1,PATH+'/api/dialogs?id='+CONTACT)).json();
+  assert.ok(history.rows.some(r=>r.seq===row.seq&&r.body===reply.text));
+  const previous=await (await browserRequest(env,tab1,PATH+'/api/dialogs?id='+CONTACT+'&before='+row.seq)).json();
+  assert.ok(previous.rows.every(r=>r.ts<=row.ts&&r.seq!==row.seq));
+
   const owned = await browserRequest(env,tab1,media);
   assert.equal(owned.status,200);
   assert.match(owned.headers.get('Content-Disposition') || '', /^attachment/i);
