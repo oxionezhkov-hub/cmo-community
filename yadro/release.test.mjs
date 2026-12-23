@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {attachHooks,multipart,prepare,versionModules} from './release.mjs';
 
 const driver=[
+  'const crmPath=new URL(request.url).pathname;',
   'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','if (verified && await ownerUpdate(update,env))',
   'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));','if(verified){try{await crmInbound(env,update);',
   'crmAdminCommand(env,update,WORKER_URL)',

@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS event_board_edits (
+ id TEXT PRIMARY KEY, rev INTEGER NOT NULL, data TEXT NOT NULL, changed INTEGER NOT NULL
+);

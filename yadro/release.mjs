@@ -74,6 +74,13 @@ export function attachHooks(files){
   const noticeGate='if (verified && await ownerNoticeTest(update,env,ctx,{tg,sendHtml,sendEphemeral,groupNotice,questions:MOD_CLUBS.edtech.questions})) return new Response("OK");';
   if (!main.includes(noticeGate)) main=noticeImport+'\n'+main.replace(eventGate,noticeGate+'\n    '+eventGate);
   once(main,noticeGate);once(main,noticeImport);
+  const boardGate='if(crmPath==="/event-board"||crmPath.startsWith("/event-board/"))return boardPage(request,env);';
+  const crmPath='const crmPath=new URL(request.url).pathname;';
+  if(!main.includes(boardGate)){
+    once(main,crmPath);
+    main='import {boardPage} from "./event-board.mjs";\n'+main.replace(crmPath,crmPath+' '+boardGate);
+  }
+  once(main,boardGate);
   files.set('worker.js',Buffer.from(main));
   if(!main.includes(publicTimer)){
     if(main.includes(publicImports))throw Error('Partial public reminder integration.');
@@ -158,6 +165,8 @@ export async function prepare(snapshotFile,output){
   once(admin,renderer);
   const pictures=JSON.parse(await readFile(join(source,'owner-preview','pictures.json'),'utf8'));
   files.set('admin-v2.html',Buffer.from(admin.replace(renderer,()=> 'const crmCovers='+JSON.stringify(pictures)+';\n'+renderer+'if(value?.startsWith("/official-media/")&&crmCovers[value.split("/").pop()])value="data:image/jpeg;base64,"+crmCovers[value.split("/").pop()];')));
+  const board=await build({entryPoints:[join(source,'board.mjs')],bundle:true,format:'esm',platform:'browser',write:false,loader:{'.html':'text'},external:['./admin-v2.mjs']});
+  files.set('event-board.mjs',Buffer.from(board.outputFiles[0].contents));
   const edtech=await build({entryPoints:[join(source,'edtech-event.mjs')],bundle:true,format:'esm',platform:'browser',write:false,target:'es2020',loader:{'.jpg':'binary'},external:['./crm-history.mjs']});
   files.set('edtech-event.mjs',Buffer.from(edtech.outputFiles[0].contents));
   const reminders=await build({entryPoints:[join(source,'public-reminders.mjs')],bundle:true,format:'esm',platform:'browser',write:false});
