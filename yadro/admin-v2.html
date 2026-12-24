@@ -85,6 +85,7 @@ function skin(user,large=false){
   return '<span class="'+kind+'" data-portrait="'+esc(userKey(user))+'">'+esc(initials)+'</span>';
 }
 function person(user,large=false){return '<div class="person">'+skin(user,large)+'<div class="user-meta"><div><strong>'+esc(nameOf(user))+'</strong></div><div class="muted">'+esc(handleOf(user))+'</div></div></div>';}
+function subscription(user){return user.subscribed==null?(user.checked_at?'Ошибка проверки':'Не проверено'):Number(user.subscribed)?'Подписан':'Не подписан'}
 function blocked(user){return user.blocked===null||user.blocked===undefined ? label(labels.unknown) : joined(user.blocked) ? label(labels.blocked,'bad') : label(labels.active,'good');}
 function head(title,actions=''){return '<div class="page-head"><h1>'+title+'</h1><div class="actions">'+actions+'</div></div>';}
 function blank(text,bad=false){return '<div class="blank'+(bad?' empty-error':'')+'" role="status">'+esc(text)+'</div>';}
@@ -108,14 +109,15 @@ function eventsView(){
 function matching(users,query){const q=query.trim().toLocaleLowerCase('ru-RU').replace(/^@/,'');return q?users.filter(user=>[user.name||'',String(user.username||'').replace(/^@/,''),user.id].some(value=>String(value).toLocaleLowerCase('ru-RU').includes(q))):users;}
 function sortedUsers(users){const compareName=(a,b)=>nameOf(a).localeCompare(nameOf(b),'ru',{numeric:true});
   const orders={name:compareName,active:(a,b)=>dateValue(b.last_active)-dateValue(a.last_active),stage:(a,b)=>stage(b)-stage(a),id:(a,b)=>userKey(a).localeCompare(userKey(b),'en',{numeric:true}),blocked:(a,b)=>Number(joined(b.blocked))-Number(joined(a.blocked))};
+  orders.subscription=(a,b)=>Number(b.subscribed??-1)-Number(a.subscribed??-1);
   orders.username=(a,b)=>String(a.username||'').localeCompare(String(b.username||''),'ru');
   const key=app.sort.replace(/-reverse$/,'');const compare=orders[key]||orders.active;const direction=app.sort.endsWith('-reverse')?-1:1;
   return [...users].sort((a,b)=>direction*compare(a,b)||compareName(a,b));
 }
 function userRows(){
   const users=sortedUsers(matching(app.users,app.query));
-  const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
-  return table(['Пользователь','Этап','Доставка в боте','Активность (МСК)',''],body||tableEmpty(5,app.query?'По этому запросу никого нет.':'Пользователей пока нет.'),count(users.length)+' из '+count(app.users.length),true);
+  const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Канал">'+label(subscription(user),user.subscribed===1?'good':user.subscribed===0?'bad':'')+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
+  return table(['Пользователь','Этап','Доставка в боте','Канал','Активность (МСК)',''],body||tableEmpty(6,app.query?'По этому запросу никого нет.':'Пользователей пока нет.'),count(users.length)+' из '+count(app.users.length),true);
 }
 function conversion(){
   const users=app.users,total=users.length;
@@ -137,7 +139,7 @@ function usersView(){
   const notice=statusPanel('users');if(notice)return title+notice;
   const tabs='<div class="segmented" aria-label="Вид">'+[['list','Список'],['conversion','Конверсия']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
   if(app.userTab==='conversion')return title+tabs+conversion();
-  const sorts=[['active','По последней активности'],['name','По имени'],['stage','По этапу'],['id','По Telegram ID'],['blocked','Сначала заблокированные'],['username','По username'],['username-reverse','По username в обратном порядке'],['active-reverse','Сначала давняя активность'],['name-reverse','По имени от Я до А'],['stage-reverse','Сначала ранние этапы'],['id-reverse','По убыванию Telegram ID'],['blocked-reverse','Сначала без отметки блокировки']];
+  const sorts=[['active','По последней активности'],['name','По имени'],['stage','По этапу'],['id','По Telegram ID'],['blocked','Сначала заблокированные'],['subscription','Подписка на канал'],['subscription-reverse','Подписка в обратном порядке'],['username','По username'],['username-reverse','По username в обратном порядке'],['active-reverse','Сначала давняя активность'],['name-reverse','По имени от Я до А'],['stage-reverse','Сначала ранние этапы'],['id-reverse','По убыванию Telegram ID'],['blocked-reverse','Сначала без отметки блокировки']];
   return title+tabs+'<div class="tools">'+search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
 }
 function dialogUsers(){
@@ -435,7 +437,7 @@ function answers(value){
 function userDetail(id){
   const user=app.users.find(item=>userKey(item)===id);if(!user)return;
   const delivery=user.blocked==null?labels.unknown:joined(user.blocked)?labels.blocked:labels.active;
-  const about=listPairs([['Telegram ID',user.id],['Имя',user.name],['Username',user.username?handleOf(user):'—'],['О себе',user.bio],['Доставка',delivery],['Последняя активность',when(user.last_active)]]);
+  const about=listPairs([['Telegram ID',user.id],['Имя',user.name],['Username',user.username?handleOf(user):'—'],['О себе',user.bio],['Доставка',delivery],['Канал',subscription(user)],['Проверка подписки',when(user.checked_at)],['Последняя активность',when(user.last_active)]]);
   const progress=listPairs(steps.slice(1).map(([key,label])=>[label,joined(user[key])?'Да':'—']));
   const link=user.username&&/^\w{1,32}$/.test(String(user.username).replace(/^@/,''))?'<a class="button small" target="_blank" rel="noopener noreferrer" href="https://t.me/'+esc(String(user.username).replace(/^@/,''))+'">Профиль в Telegram</a>':'';
   const convo=action('Написать','select-user',{type:'small',value:id});
