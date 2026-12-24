@@ -15,6 +15,8 @@ function setup(t){
  const state={sent:[],invite,status:'member',bot:'administrator'};
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
   const method=url.split('/').pop(),data=JSON.parse(opts.body);calls.push(method);
+  if(method==='getChatMemberCount')return Response.json({ok:true,result:42});
+  if(method==='getChatMember'&&state.fail===data.user_id)return Response.json({ok:false,error_code:state.code||400},{status:state.code||400});
   if(method==='sendMessage'){state.sent.push(data);return Response.json({ok:true,result:{message_id:77}})}
   if(['answerCallbackQuery','deleteMessage'].includes(method))return Response.json({ok:true,result:true});
   assert.ok(['getChat','getChatMember'].includes(method));
@@ -73,4 +75,35 @@ test('only latest pending action resumes and preserves original button and messa
  assert.equal(await channelUpdate(stale,env),true);
  assert.equal(await channelUpdate(current,env),false);
  assert.equal(current.callback_query.data,'yp:1:guest');assert.equal(current.callback_query.message.message_id,12);
+});
+test('channel joins add a unique profile without a group visit, stale joins cannot undo a departure',async t=>{
+ const {env,db}=setup(t);
+ await channelSync(env);
+ const person={id:777777,first_name:'Иван',username:'old'};
+ const change=(status,date)=>channelUpdate({chat_member:{chat,date,new_chat_member:{user:person,status}}},env);
+ await change('member',100);
+ const read=()=>db.prepare('SELECT username,group_seen,stage,subscribed FROM crm_people JOIN channel_membership ON user_id=id WHERE id=?').get(String(person.id));
+ assert.deepEqual({...read()},{username:'old',group_seen:0,stage:0,subscribed:1});
+ db.exec("UPDATE crm_people SET stage=6 WHERE id='777777'");
+ person.username='new';
+ await change('administrator',105);
+ await change('left',110);
+ person.username='obsolete';
+ await change('member',103);
+ assert.deepEqual({...read()},{username:'new',group_seen:0,stage:6,subscribed:0});
+});
+test('scan continues past invalid IDs, separates channel total',async t=>{
+ const {env,state,rows}=setup(t);
+ state.fail=123456;
+ await channelSync(env);
+ assert.deepEqual(rows().map(r=>r.subscribed),[null,1]);
+ assert.equal((await env.KV.get('channel:stats','json')).total,42);
+});
+test('rate limit does not mark subscribers as absent or continue requests',async t=>{
+ const {env,state,rows,calls}=setup(t);
+ state.fail=123456;state.code=429;
+ await channelSync(env);
+ const n=calls.length;
+ await channelSync(env);
+ assert.equal(calls.length,n);assert.equal(rows().length,0);
 });

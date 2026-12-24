@@ -141,7 +141,8 @@ function conversion(){
 function usersView(){
   const title=head('Пользователи',action('Обновить','reload',{glyph:'refresh'})+action('Импорт оплат','paid',{glyph:'upload',type:'primary'}));
   const notice=statusPanel('users');if(notice)return title+notice;
-  const tabs='<div class="segmented" aria-label="Вид">'+[['list','Список'],['conversion','Конверсия']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
+  const summary='<p class="muted tab-help">Подписчики @cmocommunity · '+(Number.isInteger(app.channelTotal)?'в канале '+count(app.channelTotal)+' · ':'')+'сопоставлено по Telegram ID '+count(app.users.filter(u=>joined(u.subscribed)).length)+'</p>';
+  const tabs=summary+'<div class="segmented" aria-label="Вид">'+[['list','Список'],['conversion','Конверсия']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
   if(app.userTab==='conversion')return title+tabs+conversion();
   const sorts=[['active','По последней активности'],['name','По имени'],['stage','По этапу'],['id','По Telegram ID'],['blocked','Сначала заблокированные'],['subscription','Подписка на канал'],['subscription-reverse','Подписка в обратном порядке'],['username','По username'],['username-reverse','По username в обратном порядке'],['active-reverse','Сначала давняя активность'],['name-reverse','По имени от Я до А'],['stage-reverse','Сначала ранние этапы'],['id-reverse','По убыванию Telegram ID'],['blocked-reverse','Сначала без отметки блокировки']];
   return title+tabs+'<div class="tools">'+search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
@@ -267,7 +268,7 @@ async function signOut(){
 async function load(key,reset=false){
   if(app.loading[key]||app.loaded[key]&&!reset)return;
   app.loading[key]=true;delete app.errors[key];render();
-  try{const data=await api(key);if(!Array.isArray(data[key]))throw new Error('Сервер вернул неполные данные.');app[key]=data[key];app.loaded[key]=true;}
+  try{const data=await api(key);if(!Array.isArray(data[key]))throw new Error('Сервер вернул неполные данные.');app[key]=data[key];if(key==="users")app.channelTotal=data.channelTotal;app.loaded[key]=true;}
   catch(err){app.errors[key]=err.message;}
   finally{app.loading[key]=false;render();}
 }

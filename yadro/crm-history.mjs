@@ -29,6 +29,7 @@ export async function crmInbound(e,u){
  const m=u.message||u.edited_message,c=u.callback_query,membership=u.my_chat_member||u.chat_member,join=u.chat_join_request;
  const chat=m?.chat||c?.message?.chat||membership?.chat||join?.chat;
  const who=m?.from||c?.from||join?.from||(u.my_chat_member?chat:u.chat_member?.new_chat_member?.user);
+ if(chat?.type==='channel')return; // channelUpdate handles subscribers separately from group activity.
  if(!chat||!who||who.is_bot||!valid(who.id)||m?.sender_chat)return;
  const priv=chat.type==='private',id=String(who.id);
  if(!priv&&u.my_chat_member)return;

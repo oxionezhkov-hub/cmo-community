@@ -159,10 +159,11 @@ async function registrationsAPI(request,env,url) {
   if(!result.ok)fail(409,'Отметку не удалось изменить. Обнови список и проверь время встречи.');
   return json({status:result.status});
 }
-async function usersAPI(request,db){
+async function usersAPI(request,db,env){
   if(request.method==='GET'){
     const {results}=await db.prepare('SELECT '+columns+", (SELECT MAX(ts) FROM crm_dialog WHERE id=crm_people.id AND direction IN ('bot','admin','user')) AS dialog_at, (SELECT subscribed FROM channel_membership WHERE user_id=crm_people.id) AS subscribed, (SELECT checked_at FROM channel_membership WHERE user_id=crm_people.id) AS checked_at FROM crm_people ORDER BY last_active DESC,id").all();
-    return json({users:results.map(publicPerson)});
+    const stats=await env.KV?.get('channel:stats','json').catch(()=>null);
+    return json({users:results.map(publicPerson),channelTotal:stats?.total??null});
   }
   if(request.method!=='POST')fail(405,'Метод не поддерживается.');
   const body=await bodyJSON(request,2048), id=personID(body.id);
@@ -339,7 +340,7 @@ export async function adminPage(request,env,html) {
     switch(url.pathname.slice(API.length)){
       case 'registrations':return await registrationsAPI(request,env,url);
       case 'events':return await eventsAPI(request,db);
-      case 'users':return await usersAPI(request,db);
+      case 'users':return await usersAPI(request,db,env);
       case 'paid':return await paidAPI(request,db);
       case 'dialogs':return request.method==='POST'?await sendReply(request,env):await dialogsAPI(request,db,url);
       case 'avatar':return await avatarAPI(request,db,env,url);
