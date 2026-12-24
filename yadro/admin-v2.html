@@ -22,6 +22,22 @@
 .composer .error{flex-basis:100%;margin:0}.composer .error:empty{display:none}
 .message.admin{justify-self:end;background:var(--accent-bg);border-color:#f5dbce}
 .user-row time{display:block;text-align:left;font-size:12px;margin:4px 0 0 46px}
+
+.stage-count{background:var(--accent-bg);color:var(--accent);border:none;border-radius:8px;font-weight:700;padding:6px 11px;font-variant-numeric:tabular-nums}
+.stage-count:hover{box-shadow:inset 0 0 0 1px currentColor}
+.stage-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin:16px 0}
+.stage-summary button{background:white;border:1px solid var(--line);border-radius:var(--radius);padding:16px;text-align:left;color:var(--muted)}
+.stage-summary button:hover{border-color:var(--accent)}
+.stage-summary strong{display:block;color:var(--ink);font-size:26px;letter-spacing:-.04em}
+.stage-summary button:last-child strong{color:var(--good)}
+.path-log{list-style:none;margin:12px 0;padding:0 0 0 6px}
+.path-log li{position:relative;border-left:2px solid var(--line);padding:0 0 18px 18px;overflow-wrap:anywhere}
+.path-log li:last-child{border-color:transparent}
+.path-log li:before{content:"";position:absolute;top:5px;left:-6px;width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.path-log li.tap:before{background:#aaa09b}
+.path-log time,.path-book small{display:block;color:var(--muted);font-size:12px;margin-bottom:4px}
+.path-book{padding:12px;background:var(--bg);border-radius:12px;margin-bottom:8px;overflow-wrap:anywhere}
+.path-tags{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
 </style>
 </head>
 <body>
@@ -114,9 +130,20 @@ function sortedUsers(users){const compareName=(a,b)=>nameOf(a).localeCompare(nam
   const key=app.sort.replace(/-reverse$/,'');const compare=orders[key]||orders.active;const direction=app.sort.endsWith('-reverse')?-1:1;
   return [...users].sort((a,b)=>direction*compare(a,b)||compareName(a,b));
 }
+const funnel=[...steps.slice(0,2),['subscribed','Подписан на @cmocommunity'],...steps.slice(2)];
+function inSegment(user,key){
+  if(!key)return true;
+  const [mode,index]=key.split('-'),field=funnel[index][0];
+  if(mode==='current')return steps[stage(user)][0]===field;
+  const previous=funnel[index-1][0];
+  return joined(user[field])&&(mode==='all'||(mode==='skip'&&previous&&!joined(user[previous])));
+}
+function segmentButton(n,key){
+  return n?action(count(n),'segment',{value:key,type:'stage-count'}):'0';
+}
 function userRows(){
-  const users=sortedUsers(matching(app.users,app.query));
-  const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Канал">'+label(subscription(user),user.subscribed===1?'good':user.subscribed===0?'bad':'')+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
+  const users=sortedUsers(matching(app.users.filter(u=>inSegment(u,app.segment)),app.query));
+  const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Канал">'+label(subscription(user),user.subscribed===1?'good':user.subscribed===0?'bad':'')+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Путь','journey',{type:'small',value:userKey(user)})+' '+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
   return table(['Пользователь','Этап','Доставка в боте','Канал','Активность (МСК)',''],body||tableEmpty(6,app.query?'По этому запросу никого нет.':'Пользователей пока нет.'),count(users.length)+' из '+count(app.users.length),true);
 }
 function conversion(){
@@ -124,17 +151,21 @@ function conversion(){
   if(!total)return '<div class="panel">'+blank('Пользователей пока нет.')+'</div>';
   const percent=(n,d)=>d?new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1}).format(n/d):'—';
   // Subscription can change independently of a user's saved CRM stage.
-  const funnel=[...steps.slice(0,2),['subscribed','Подписан на @cmocommunity'],...steps.slice(2)];
+
+  const summary=[['Вся база',''],['Новые','current-0'],['Подписаны','all-2'],['В Ядре','all-7']].map(([title,key])=>
+    '<button type="button" data-action="segment" data-value="'+key+'">'+title+'<strong>'+count(users.filter(u=>inSegment(u,key)).length)+'</strong></button>').join('');
   const rows=funnel.slice(1).map(([field,title],index)=>{
     const previous=funnel[index][0];
     const reached=users.filter(user=>joined(user[field]));
     const base=previous?users.filter(user=>joined(user[previous])):users;
     const withPrevious=previous?reached.filter(user=>joined(user[previous])).length:reached.length;
     const skipped=reached.length-withPrevious;
+    const key=String(index+1);
+    const current=field==='subscribed'?'—':segmentButton(users.filter(u=>inSegment(u,'current-'+key)).length,'current-'+key);
     const width=reached.length/total*100;
-    return '<tr><th scope="row">'+esc(title)+'</th><td>'+count(reached.length)+'</td><td>'+percent(reached.length,total)+'<div class="convbar" aria-hidden="true"><div style="width:'+width+'%"></div></div></td><td>'+percent(withPrevious,base.length)+' <span class="muted">('+count(withPrevious)+' из '+count(base.length)+')</span></td><td>'+count(skipped)+'</td></tr>';
+    return '<tr><th scope="row">'+esc(title)+'</th><td>'+current+'</td><td>'+segmentButton(reached.length,'all-'+key)+'</td><td>'+percent(reached.length,total)+'<div class="convbar" aria-hidden="true"><div style="width:'+width+'%"></div></div></td><td>'+percent(withPrevious,base.length)+' <span class="muted">('+count(withPrevious)+' из '+count(base.length)+')</span></td><td>'+segmentButton(skipped,'skip-'+key)+'</td></tr>';
   }).join('');
-  return table(['Этап','Пользователей','От всех','От предыдущего этапа','Без предыдущего этапа'],rows);
+  return '<div class="stage-summary">'+summary+'</div>'+table(['Этап','Сейчас на этапе','С отметкой','От всех','От предыдущего этапа','Без предыдущего этапа'],rows);
 }
 function usersView(){
   const title=head('Пользователи',action('Обновить','reload',{glyph:'refresh'})+action('Импорт оплат','paid',{glyph:'upload',type:'primary'}));
@@ -142,7 +173,12 @@ function usersView(){
   const tabs='<div class="segmented" aria-label="Вид">'+[['list','Список'],['conversion','Конверсия']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
   if(app.userTab==='conversion')return title+tabs+conversion();
   const sorts=[['active','По последней активности'],['name','По имени'],['stage','По этапу'],['id','По Telegram ID'],['blocked','Сначала заблокированные'],['subscription','Подписка на канал'],['subscription-reverse','Подписка в обратном порядке'],['username','По username'],['username-reverse','По username в обратном порядке'],['active-reverse','Сначала давняя активность'],['name-reverse','По имени от Я до А'],['stage-reverse','Сначала ранние этапы'],['id-reverse','По убыванию Telegram ID'],['blocked-reverse','Сначала без отметки блокировки']];
-  return title+tabs+'<div class="tools">'+search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
+  let filter='';
+  if(app.segment){
+    const [mode,i]=app.segment.split('-');
+    filter='<div class="path-tags">'+action('← К конверсии','user-tab',{value:'conversion'})+action(({current:'Сейчас',all:'С отметкой',skip:'Без предыдущего этапа'})[mode]+' · '+funnel[i][1]+' ×','segment')+'</div>';
+  }
+  return title+tabs+filter+'<div class="tools">' +search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
 }
 function dialogUsers(){
   const users=matching(app.users,app.dialogQuery).sort((a,b)=>dateValue(b.dialog_at)-dateValue(a.dialog_at)||nameOf(a).localeCompare(nameOf(b),'ru'));
@@ -397,13 +433,46 @@ function answers(value){
   if(value&&typeof value==='object')return Object.keys(value).length?listPairs(Object.entries(value).map(([key,v])=>[Object.hasOwn(answerLabels,key)?answerLabels[key]:key,v]),'answer-list'):'<p class="muted">Ответов пока нет.</p>';
   return value?'<pre>'+esc(textValue(value))+'</pre>':'<p class="muted">Ответов пока нет.</p>';
 }
+function showJourney(id){
+  const user=app.users.find(u=>userKey(u)===id);
+  if(!user)return;
+  const tags=funnel.slice(1).filter(([field])=>joined(user[field])).map(([,title])=>label(title,'good')).join('');
+  openModal('Путь пользователя','<div class="detail">'+person(user,true)+
+    '<div class="actions">'+action('Профиль','user-detail',{value:id})+action('Диалог','select-user',{value:id,glyph:'chat'})+'</div>'+
+    '<h3>Сейчас · '+esc(steps[stage(user)][1])+'</h3><div class="path-tags">'+tags+'</div>'+
+    '<div data-path><div data-overview></div><ol class="path-log"></ol><div data-next></div></div></div>');
+  return loadJourney(id,$('#modal [data-path]'));
+}
+async function loadJourney(id,box,before){
+  const next=box.querySelector('[data-next]');
+  const more=text=>action(text,'journey-more',{value:id,aria:before?' data-before="'+esc(before)+'"':''});
+  next.textContent='Загружаю события…';
+  try{
+    const data=await api('dialogs?view=journey&id='+encodeURIComponent(id)+(before?'&before='+encodeURIComponent(before):''));
+    if(!box.isConnected)return;
+    if(!before){
+      const meetings=data.bookings.map(b=>'<div class="path-book"><small>Запись · '+esc(when(b.registered_at))+' · '+(b.kind==='guest'?'Гость':'Участник')+'</small><strong>'+esc(b.title)+'</strong> · '+esc(bookingNames[b.status]||b.status)+'</div>').join('');
+      box.querySelector('[data-overview]').innerHTML=(data.first?'<p class="muted">Первое обращение в журнале · '+esc(when(data.first))+'</p>':'')+
+        (meetings?'<h3>Встречи</h3>'+meetings:'')+'<h3>История · МСК</h3>';
+    }
+    box.querySelector('ol').insertAdjacentHTML('beforeend',data.rows.map(row=>{
+      const text=row.body.replace(/^Ручная смена этапа: (\d) → (\d)$/,(_,a,b)=>'Администратор · '+steps[a]?.[1]+' → '+steps[b]?.[1]);
+      return '<li class="'+(row.direction==='bot'?'tap':'')+'"><time>'+esc(when(row.ts))+(row.direction==='bot'?' · Бот':'')+'</time>'+esc(text)+'</li>';
+    }).join(''));
+    before=data.rows.at(-1)?.seq;
+    next.innerHTML=data.more?more('Более ранние события'):box.querySelector('li')?'':'Событий с датами пока нет.';
+  }catch{
+    next.innerHTML='Не удалось загрузить путь. '+more('Повторить');
+  }
+}
+
 function userDetail(id){
   const user=app.users.find(item=>userKey(item)===id);if(!user)return;
   const delivery=user.blocked==null?labels.unknown:joined(user.blocked)?labels.blocked:labels.active;
   const about=listPairs([['Telegram ID',user.id],['Имя',user.name],['Username',user.username?handleOf(user):'—'],['О себе',user.bio],['Доставка',delivery],['Канал',subscription(user)],['Проверка подписки',when(user.checked_at)],['Последняя активность',when(user.last_active)]]);
   const progress=listPairs(steps.slice(1).map(([key,label])=>[label,joined(user[key])?'Да':'—']));
   const link=user.username&&/^\w{1,32}$/.test(String(user.username).replace(/^@/,''))?'<a class="button small" target="_blank" rel="noopener noreferrer" href="https://t.me/'+esc(String(user.username).replace(/^@/,''))+'">Профиль в Telegram</a>':'';
-  const convo=action('Написать','select-user',{type:'small',value:id});
+  const convo=action('Путь пользователя','journey',{type:'small',value:id})+action('Написать','select-user',{type:'small',value:id});
   const status='<label>Этап<select name="stage" class="field">'+steps.map(([,label],i)=>'<option value="'+i+'"'+(stage(user)===i?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
   openModal('Данные пользователя','<form data-form="stage" data-value="'+esc(id)+'"><div class="detail">'+person(user,true)+'<div class="actions">'+convo+link+'</div>'+about+'<h3>Ответы анкеты</h3>'+answers(user.answers)+'<h3>Отметки этапов</h3>'+progress+'</div><div class="form">'+status+'<p class="error" role="alert"></p></div>'+modalButtons('Сохранить этап')+'</form>');
 }
@@ -487,7 +556,10 @@ const actions={
   reload:async()=>{await load(app.page==='events'?'events':'users',true);if(app.page==='dialogs'&&selected())await chooseUser(app.user);},
   'edit-event':editEvent,
   links:editLinks,
-  'user-tab':value=>{if(value==='list'||value==='conversion'){app.userTab=value;render();}},
+  'user-tab':value=>{if(value==='list'||value==='conversion'){app.userTab=value;app.segment="";render();}},
+  segment:key=>{app.segment=key;app.userTab='list';app.query='';render();},
+  journey:showJourney,
+  'journey-more':(id,button)=>loadJourney(id,button.closest('[data-path]'),button.dataset.before),
   'user-detail':userDetail,
   'select-user':id=>{if($('#modal').open)$('#modal').close();return chooseUser(id);},
   older:()=>fetchHistory(app.user,true),

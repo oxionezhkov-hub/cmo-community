@@ -242,6 +242,20 @@ async function dialogsAPI(request,db,url) {
   const id=personID(url.searchParams.get('id'));
   const cursor=url.searchParams.get('before');
   if(cursor!==null&&(!/^[1-9]\d{0,15}$/.test(cursor)||!Number.isSafeInteger(Number(cursor))))fail(400,'Некорректный курсор.');
+  if(url.searchParams.get('view')==='journey'){
+    const before=cursor?' AND (ts,seq)<(SELECT ts,seq FROM crm_dialog WHERE id=? AND seq=?)':'';
+    const params=cursor?[id,id,Number(cursor)]:[id];
+    const {results}=await db.prepare(`SELECT seq,ref,body,ts,direction FROM crm_dialog
+      WHERE id=? AND (direction IN ('system','bot') OR (direction='user' AND ref LIKE '%-callback'))
+      ${before} ORDER BY ts DESC,seq DESC LIMIT 51`).bind(...params).all();
+    const response={rows:results.slice(0,50),more:results.length>50};
+    if(!cursor){
+      response.bookings=(await db.prepare(`SELECT b.status,b.kind,b.registered_at,COALESCE(json_extract(e.payload,'$.title'),b.event_id) title
+        FROM yadro_public_bookings b LEFT JOIN crm_events e ON e.id=b.event_id WHERE b.user_id=? ORDER BY b.registered_at DESC`).bind(id).all()).results;
+      response.first=(await db.prepare("SELECT MIN(ts) ts FROM crm_dialog WHERE id=? AND direction='user'").bind(id).first())?.ts;
+    }
+    return json(response);
+  }
   const sql='SELECT d.seq,d.id,d.direction,d.ref,d.body,d.ts,m.kind FROM crm_dialog d LEFT JOIN crm_user_media m ON d.direction=\'user\' AND m.id=d.id AND m.ref=d.ref WHERE d.id=?'+(cursor?' AND (d.ts,d.seq)<(SELECT ts,seq FROM crm_dialog WHERE id=? AND seq=?)':'')+' ORDER BY d.ts DESC,d.seq DESC LIMIT ?';
   const params=cursor?[id,id,Number(cursor),DIALOG_PAGE+1]:[id,DIALOG_PAGE+1];
   const {results}=await db.prepare(sql).bind(...params).all();
