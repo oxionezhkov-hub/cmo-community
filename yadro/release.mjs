@@ -190,6 +190,12 @@ export async function prepare(snapshotFile,output){
   const admin=files.get('admin-v2.html').toString('utf8');
   once(admin,renderer);
   const pictures=JSON.parse(await readFile(join(source,'owner-preview','pictures.json'),'utf8'));
+  // The standalone preview carries its own embedded copy from the previous release.
+  const preview=files.get('owner-screen.html').toString('utf8');
+  files.set('owner-screen.html',Buffer.from(preview.replaceAll(
+    /"support\.webp"\s*:\s*"[A-Za-z0-9+/=]+"/g,
+    ()=>'"support.webp":"'+pictures['support.webp']+'"'
+  )));
   files.set('admin-v2.html',Buffer.from(admin.replace(renderer,()=> 'const crmCovers='+JSON.stringify(pictures)+';\n'+renderer+'if(value?.startsWith("/official-media/")&&crmCovers[value.split("/").pop()])value="data:image/jpeg;base64,"+crmCovers[value.split("/").pop()];')));
   const board=await build({entryPoints:[join(source,'board.mjs')],bundle:true,format:'esm',platform:'browser',write:false,loader:{'.html':'text'},external:['./admin-v2.mjs','./form-followups.mjs']});
   files.set('event-board.mjs',Buffer.from(board.outputFiles[0].contents));
