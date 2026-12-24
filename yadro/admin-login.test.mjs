@@ -233,3 +233,26 @@ test('password attempts are limited, sessions expire, and password rotation inva
  assert.equal((await browserRequest(env,client,PATH+'/api/users')).status,401);
  assert.equal(browserAdminUpdate({message:{text:'/start adminlogin_obsolete'}}),true);
 });
+
+test('journey isolates contacts, resolves bookings and paginates actions at identical times',async()=>{
+  const {db,env}=fixture(),client=browser(),path=PATH+'/api/dialogs?view=journey&id='+CONTACT;
+  assert.equal((await browserRequest(env,client,path)).status,401);
+  client.absorb(await browserAuth(env,client,'password',{body:{password}}));
+  db.local.exec(await readFile(new URL('./migrations/0005_public_registration.sql',import.meta.url),'utf8'));
+  db.local.prepare('INSERT INTO crm_events VALUES(?,?)').run('demo',JSON.stringify({title:'Разбор'}));
+  db.local.prepare('INSERT INTO yadro_public_bookings VALUES(?,?,?,?,?)').run(String(CONTACT),'demo','attended','guest','2026-12-12T10:00:00Z');
+  const add=db.local.prepare('INSERT INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,?,?,?,?)');
+  for(let i=0;i<50;i++)add.run(String(CONTACT),'system','FLOW-'+i,'Открыл '+i,'2026-12-15T00:00:00Z');
+  add.run(String(CONTACT),'user','IN-1-callback','Нажатие · Да','2026-12-16T00:00:00Z');
+  add.run(String(OTHER),'system','OTHER','Private','2026-12-17T00:00:00Z');
+  const read=async suffix=>(await browserRequest(env,client,path+suffix)).json();
+  const a=await read('');
+  assert.equal(a.bookings[0].title,'Разбор');
+  assert.equal(a.bookings[0].status,'attended');
+  assert.equal(a.rows[0].body,'Нажатие · Да');
+  assert.equal(a.rows.length,50);
+  assert.equal(a.more,true);
+  const b=await read('&before='+a.rows.at(-1).seq);
+  assert.deepEqual(b.rows.map(x=>x.body),['Открыл 0']);
+  assert.equal(b.more,false);
+});
