@@ -20,6 +20,8 @@ function fixture(){
 test('checks verified login hook ordering, idempotency, and production integrations',()=>{
   const deployed=fixture();attachHooks(deployed);const patched=deployed.get('worker.js').toString();
   assert.ok(patched.indexOf('if(verified&&await browserAdminUpdate')<patched.indexOf('await crmInbound'));
+  assert.ok(patched.indexOf('await channelUpdate(update,env)')>patched.indexOf('await crmInbound(env,update)'));
+  assert.ok(patched.indexOf('await channelUpdate(update,env)')<patched.indexOf('await edtechEvent(update,env'));
   assert.equal(patched.split('${startLink(clubKey)}`').length - 1, 3);
   assert.ok(!patched.includes('Заполнить анкету'));
   attachHooks(deployed);assert.equal(deployed.get('worker.js').toString(),patched);

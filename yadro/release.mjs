@@ -97,10 +97,10 @@ export function attachHooks(files){
   }
   if(!files.get('ai-sprint-integration.js').includes('AiSprintState')||!files.get('ai-sprint-integration.js').includes('crmFetch'))throw Error('AI Sprint / CRM integration missing from the deployed baseline.');
   const channelImport='import {channelUpdate,channelSync} from "./channel.mjs";';
-  const watch='if(verified)ctx.waitUntil(channelUpdate(update,env).catch(()=>console.error("Channel status unavailable")));';
+  const watch='if(verified&&await channelUpdate(update,env))return new Response("OK");';
   const scan='ctx.waitUntil(channelSync(env).catch(()=>console.error("Channel sync unavailable")));';
   if(!main.includes(channelImport)){
-    const inbound='if(verified){try{await crmInbound(env,update);';
+    const inbound=noticeGate;
     once(main,inbound);
     main=channelImport+'\n'+main.replace(inbound,watch+'\n    '+inbound).replace(publicTimer,publicTimer+scan);
     files.set('worker.js',Buffer.from(main));
