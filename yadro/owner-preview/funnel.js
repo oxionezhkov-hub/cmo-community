@@ -1,3 +1,4 @@
+import {progress} from '../form-followups.mjs';
 import { init, googleCalendarURL } from '../flow.js';
 
 const fields=['project','issue','help'];
@@ -132,7 +133,7 @@ export function screens(f,events,links,apple){
     const missing=fieldsMissing(f);
     const total=Math.max(missing.length,f.questionCount || 0);
     const number=total>1 ? ' ('+(total-missing.length+1)+' из '+total+')' : '';
-    const current=card(label[f.step]+number,q[f.step],[button('Начать заново','restart_form'),button('Отменить регистрацию','cancel_form')],{input:true});
+    const current=card(label[f.step]+number,progress(3-missing.length,3)+'\n\n'+q[f.step],[button('Начать заново','restart_form'),button('Отменить регистрацию','cancel_form')],{input:true});
     if(!f.introPending) return [current];
     const saved=fields.filter(k=>!missing.includes(k));
     const greeting=f.member?'Ты в CMO Ядре. ':'';

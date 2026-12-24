@@ -1,3 +1,4 @@
+import {reminderText} from './form-followups.mjs';
 import {newFlow,screens,dateText} from './owner-preview/funnel.js';
 import {publicCatalogScreen} from './public-catalog.js';
 import pictures from './owner-preview/pictures.json' with {type:'json'};
@@ -35,6 +36,12 @@ export async function seed(db,links){
  fields.forEach((key,i)=>add(3,key,'Ответ '+(i+1)+' из 3',screen(key,{questionCount:3,profile:Object.fromEntries(Object.entries(profile).slice(0,i))}), 'Пример ответа · '+profile[key],i===2?['confirmed','waitlist']:[fields[i+1]]));
  const partial={...profile,issue:''};
  const [summary,question]=screens({...newFlow(),step:'issue',profile:partial,questionCount:1,introPending:true},events,links);
+ for(const [sent,done,to] of [[0,1,'issue'],[1,2,'help'],[0,3,'profile_review']]){
+  const text=reminderText({sent,done,total:3,kind:'event'},example.title).split('\n\n');
+  add(3,'follow'+done,done===3?'Ждём подтверждения':sent?'Повтор через сутки':'Пауза 2 часа',
+   {title:plain(text.shift()),text:text.join('\n\n'),buttons:[{label:done===3?'Проверить ответы':'Продолжить анкету',url:to}]},
+   'Пример прогресса. Не более двух напоминаний за анкету, с 09:00 до 21:00 МСК.');
+ }
  add(4,'partial','Часть полей заполнена',summary,'Бот берёт известные данные из анкеты. Пример с двумя ответами.',['missing']);
  add(4,'missing','Только недостающий ответ',question,'Если пропущены два поля, бот задаст два вопроса.',['confirmed','waitlist']);
  const [two,first]=screens({...newFlow(),step:'issue',profile:{...partial,help:''},questionCount:2,introPending:true},events,links);

@@ -7,7 +7,7 @@ import {telegramParts} from './owner-preview/transport.js';
 
 function setup(t) {
   const local=new DatabaseSync(':memory:');
-  for(const name of ['0001_owner_preview','0002_crm','0005_public_registration','0006_public_reminders','0008_event_form_import'])
+  for(const name of ['0001_owner_preview','0002_crm','0005_public_registration','0006_public_reminders','0008_event_form_import','0009_channel','0011_form_followups'])
     local.exec(readFileSync(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
   const all=[],kv=new Map();let seq=40;
   const db={prepare(sql){
@@ -69,6 +69,7 @@ test('both public links share one registration; catalog edits its original messa
   await x.send(id,direct);await x.click(id,'Да, смогу');await x.click(id,'Прийти на встречу гостем');
   await x.send(id,undefined,{voice:{file_id:'voice',duration:2,file_size:1000}});
   await x.send(id,'Задача');const lastInput=x.message(id,'Помощь');await ownerUpdate(lastInput,x.env);
+  assert.equal(queued(x,id),undefined);
   const confirmation=x.last(id);
   assert.match(confirmation.caption,/Твоя запись подтверждена/);
   assert.match(confirmation.caption,/Google Календарь/);assert.match(confirmation.caption,/Apple Календарь/);
@@ -178,4 +179,60 @@ test('guest can restart, cancel and replace all saved answers; members skip prof
   await x.click(id,'Да, смогу');
   assert.equal(x.booking(id,'third').kind,'member');
   assert.match(x.last(id).caption,/Твоя запись подтверждена/);
+});
+
+import {followups,clubQuestion,formAction,daytime,clubCount,reminderText} from './form-followups.mjs';
+const queued=(x,id)=>x.local.prepare('SELECT * FROM form_followups WHERE user_id=?').get(String(id));
+test('event nudge resumes at the missing field, does not duplicate and stops on cancellation',async t=>{
+ const x=setup(t),id=556;
+ await x.send(id,'/start yadro_event_next');
+ await x.click(id,'Да, смогу');await x.click(id,'Прийти на встречу гостем');
+ await x.send(id,'Мой проект');
+ const row=queued(x,id);
+ assert.equal(row.done,1);assert.equal(row.total,3);
+ const before=x.all.length;
+ await followups(x.env,{},row.due-1);
+ assert.equal(x.all.length,before);
+ await Promise.all([followups(x.env,{},row.due),followups(x.env,{},row.due)]);
+ assert.equal(x.all.length,before+1);
+ assert.match(x.last(id).text,/33%.*\nПройдено 1 из 3/);
+ assert.match(x.last(id).text,/&amp;&lt;/);
+ await x.click(id,'Продолжить анкету');
+ assert.match(x.last(id).text,/Текущая задача/);
+ assert.equal(x.state(id).flow.profile.project,'Мой проект');
+ await x.click(id,'Отменить регистрацию');
+ assert.equal(queued(x,id),undefined);
+});
+test('club reminders count automatic and saved answers, resume correctly and never send a third',async t=>{
+ const x=setup(t),id=555,questions=[{auto:'username',key:'user'},{key:'a'},{key:'b'},{key:'c'}],clubs={sales:{title:'Sales Club',questions}};
+ const from={id,username:'name'};
+ const state={club:'sales',prefilled:true,answers:{a:'ok',c:'ok'},step:2,followToken:'abc'};
+ x.kv.set('mod:state:'+id,state);
+ assert.equal(clubCount(state,questions,from),3);
+ await clubQuestion(x.env,id,state,questions,from,Date.parse('2026-12-21T17:00:00Z'));
+ const row=queued(x,id);
+ assert.equal(row.due,Date.parse('2026-12-22T06:00:00Z'));
+ await followups(x.env,clubs,row.due);
+ assert.match(x.last(id).text,/75%/);assert.match(x.last(id).text,/Остался один вопрос/);
+ const b=x.markup(id,'Продолжить анкету');
+ let resumed;
+ await formAction(x.callback(id,b.callback_data),x.env,clubs,(_env,user,s)=>{resumed=[user,s.step]});
+ assert.deepEqual(resumed,[id,2]);
+ await followups(x.env,clubs,row.last_due);
+ await followups(x.env,clubs,row.last_due+60000);
+ assert.equal(x.all.filter(m=>m.method==='sendMessage').length,2);
+});
+test('no stale followups for completed clubs or unpublished events',async t=>{
+ const x=setup(t),id=554,questions=[{key:'a'}];
+ const state={club:'sales',answers:{},step:0,followToken:'abc'};
+ x.kv.set('mod:state:'+id,state);x.kv.set('mod:ok:sales:'+id,true);
+ await clubQuestion(x.env,id,state,questions,{id});
+ await followups(x.env,{sales:{questions}},queued(x,id).due);
+ assert.equal(queued(x,id),undefined);assert.equal(x.all.length,0);
+ await x.send(id,'/start yadro_event_next');await x.click(id,'Да, смогу');await x.click(id,'Прийти на встречу гостем');
+ const n=x.all.length;x.put('next',1,{published:false});
+ await followups(x.env,{},queued(x,id).due);
+ assert.equal(x.all.length,n);assert.equal(queued(x,id),undefined);
+ assert.equal(daytime(Date.parse('2026-12-21T02:00Z')),Date.parse('2026-12-21T06:00Z'));
+ assert.match(reminderText({done:3,total:3,kind:'event'},'Эфир'),/Осталось подтвердить/);
 });

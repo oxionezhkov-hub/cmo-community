@@ -6,6 +6,9 @@ import {join} from 'node:path';
 import {attachHooks,multipart,prepare,versionModules} from './release.mjs';
 
 const driver=[
+  'await env.KV.put(stateKey(userId), JSON.stringify(state), { expirationTtl: 7 * 24 * 3600 });',
+  'await finishAnketa(env, userId, state, from);',
+  '${num} из ${shown.length}</b>',
   'const crmPath=new URL(request.url).pathname;',
   'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','if(verified){try{await crmInbound(env,update);','if (verified && await ownerUpdate(update,env))',
   'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));',
@@ -22,6 +25,8 @@ test('checks verified login hook ordering, idempotency, and production integrati
   assert.ok(patched.indexOf('if(verified&&await browserAdminUpdate')<patched.indexOf('await crmInbound'));
   assert.ok(patched.indexOf('await channelUpdate(update,env)')>patched.indexOf('await crmInbound(env,update)'));
   assert.ok(patched.indexOf('await channelUpdate(update,env)')<patched.indexOf('await edtechEvent(update,env'));
+  assert.ok(patched.indexOf('await formAction(')>patched.indexOf('await channelUpdate('));
+  assert.ok(patched.includes('formProgress(clubCount(state,qs,from),qs.length)'));
   assert.equal(patched.split('${startLink(clubKey)}`').length - 1, 3);
   assert.ok(!patched.includes('Заполнить анкету'));
   attachHooks(deployed);assert.equal(deployed.get('worker.js').toString(),patched);
