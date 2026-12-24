@@ -9,7 +9,7 @@ async function telegram(env,method,payload){
   redirect:'manual',signal:AbortSignal.timeout(5000)
  });
  const result=await response.json();
- if(!response.ok||!result.ok)throw Error('Channel API unavailable');
+ if(!response.ok||!result.ok)throw Object.assign(Error('Channel API unavailable'),{code:result.error_code||response.status,retry:result.parameters?.retry_after});
  return result.result;
 }
 export function subscribed(member){
@@ -40,16 +40,42 @@ async function check(env,channel,user){
  await record(env.YADRO_REVIEW_DB,channel,user,status,date);
  return status;
 }
+async function saveSubscriber(db,channel,user,date){
+ // Telegram IDs are stable. Names and handles can change or be reused.
+ await db.prepare(`INSERT INTO crm_people(id,name,username)
+ SELECT user_id,?,? FROM channel_membership WHERE user_id=? AND chat_id=? AND subscribed=1 AND checked_at=?
+ ON CONFLICT(id) DO UPDATE SET name=COALESCE(NULLIF(excluded.name,''),name),username=excluded.username
+ WHERE crm_people.last_active<=?`).bind([user.first_name,user.last_name].filter(Boolean).join(' '),user.username||'',String(user.id),channel,date,date).run();
+}
 export async function channelSync(env){
- await env.YADRO_REVIEW_DB.prepare('DELETE FROM channel_pending WHERE expires<=?').bind(Date.now()).run();
+ const db=env.YADRO_REVIEW_DB;
+ await db.prepare('DELETE FROM channel_pending WHERE expires<=?').bind(Date.now()).run();
  let config=await env.KV.get(configKey,'json');
  if(!config||Date.now()-config.checked>3600000)config=await verifyChannel(env,config?.id||handle);
- if(!config)return;
- const {results}=await env.YADRO_REVIEW_DB.prepare(`SELECT p.id FROM crm_people p LEFT JOIN channel_membership m ON p.id=m.user_id AND m.chat_id=?
+ if(!config||Number(await env.KV.get('channel:pause'))>Date.now())return;
+ const stats=await env.KV.get('channel:stats','json');
+ if(stats?.id!==config.id||Date.now()-stats.at>=300000){
+  const total=await telegram(env,'getChatMemberCount',{chat_id:config.id}).catch(()=>null);
+  if(Number.isSafeInteger(total)&&total>=0)await env.KV.put('channel:stats',JSON.stringify({id:config.id,total,at:Date.now()}),{expirationTtl:3600});
+ }
+ const {results}=await db.prepare(`SELECT p.id FROM crm_people p LEFT JOIN channel_membership m ON p.id=m.user_id AND m.chat_id=?
  WHERE m.user_id IS NULL OR (m.subscribed IS NULL AND m.checked_at<?) OR m.checked_at<?
- ORDER BY m.checked_at ASC,p.last_active DESC LIMIT 15`).bind(config.id,new Date(Date.now()-3600000).toISOString(),new Date(Date.now()-86400000).toISOString()).all();
+ ORDER BY m.checked_at ASC,p.last_active DESC LIMIT 30`).bind(config.id,new Date(Date.now()-3600000).toISOString(),new Date(Date.now()-86400000).toISOString()).all();
  for(const {id} of results){
-  if(await check(env,config.id,id)===null)break;
+  const date=new Date().toISOString();
+  let member;
+  try{member=await telegram(env,'getChatMember',{chat_id:config.id,user_id:Number(id)})}
+  catch(error){
+   if(error.code===429){
+    await env.KV.put('channel:pause',String(Date.now()+1000*(Number(error.retry)||60)));
+    break;
+   }
+   // A single unknown user must not halt the scan. Stop on provider outages.
+   if(error.code!==400)break;
+  }
+  const status=subscribed(member);
+  await record(db,config.id,id,status,date);
+  if(status===1&&String(member.user?.id)===id&&!member.user.is_bot)await saveSubscriber(db,config.id,member.user,date);
  }
 }
 const prefix='sub:check:';
@@ -76,8 +102,11 @@ export async function channelUpdate(update,env){
   if(update.my_chat_member&&!['creator','administrator'].includes(member.new_chat_member.status)){
    await env.KV.delete(configKey);return false;
   }
-  if(update.chat_member&&!member.new_chat_member.user.is_bot)
-   await record(db,config.id,member.new_chat_member.user.id,subscribed(member.new_chat_member),new Date(member.date*1000).toISOString());
+  if(update.chat_member&&!member.new_chat_member.user.is_bot){
+   const {user}=member.new_chat_member,status=subscribed(member.new_chat_member),date=new Date(member.date*1000).toISOString();
+   await record(db,config.id,user.id,status,date);
+   if(status===1)await saveSubscriber(db,config.id,user,date);
+  }
   return false;
  }
  // Payment receipts are service updates and must always reach their handler.
