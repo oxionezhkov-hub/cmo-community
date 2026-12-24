@@ -186,7 +186,7 @@ function noteStage(env,id,stage,update,title,answers) {
 }
 async function dispatchTransition(env,id,s,events) {
   const d=s.delivery;
-  if(d.event)await noteStage(env,id,3,d.update,'Открыл встречу · '+d.event);
+  if(d.event)await noteStage(env,id,3,d.update+':'+s.flow.eventId,'Открыл встречу · '+d.event);
   if(d.answers)await noteStage(env,id,2,d.update,'Заполнил анкету на встречу',s.flow.profile);
   if(d.booking)await noteStage(env,id,4,d.update,'Запись на встречу подтверждена · '+d.booking);
   if(d.interest)await noteStage(env,id,5,d.update,'Запросил условия CMO Ядра');

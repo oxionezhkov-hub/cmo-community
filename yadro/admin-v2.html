@@ -381,7 +381,7 @@ function openModal(title,content,options={}){
   showAvatars(modal);
   if(options.focus)modal.querySelector(options.focus)?.focus();
 }
-const bookingNames={registered:'Записан',waitlist:'В листе ожидания',attended:'Пришёл',missed:'Пропустил',cancelled:'Отменил запись'};
+const bookingNames={opened:'Открыл без записи',registered:'Записан',waitlist:'В листе ожидания',attended:'Пришёл',missed:'Пропустил',cancelled:'Отменил запись'};
 async function registrations(id){
   const event=app.events.find(item=>item.id===id);
   if(!event)return;
@@ -396,9 +396,11 @@ async function registrations(id){
       const handle=p.name&&p.username?' · @'+p.username:'';
       const writable=ended&&['registered','attended','missed'].includes(p.status);
       const buttons=writable?['attended','missed'].filter(status=>status!==p.status).map(status=>action(bookingNames[status],'mark-attendance',{value:id+'|'+p.user_id+'|'+status,type:'small'})).join(''):'';
-      return '<tr><td>'+esc(who+handle)+'</td><td>'+esc(p.kind==='guest'?'Гость':'Участник')+'</td><td>'+esc(bookingNames[p.status]||p.status)+'</td><td>'+buttons+'</td></tr>';
+      return '<tr><td>'+esc(who+handle)+'</td><td>'+esc(p.status==='opened'?'—':p.kind==='guest'?'Гость':'Участник')+'</td><td>'+esc(bookingNames[p.status]||p.status)+'</td><td>'+buttons+'</td></tr>';
     }).join('');
-    openModal(event.title,table(['Участник','Запись','Статус','Посещение'],rows||tableEmpty(4,'Записей пока нет.')));
+    const booked=data.people.filter(p=>['registered','attended','missed'].includes(p.status)).length;
+    const opened=data.people.filter(p=>p.status==='opened').length;
+    openModal(event.title,'<div class="foot-count">Записались · '+count(booked)+' &nbsp; Открыли без записи · '+count(opened)+'</div>'+table(['Пользователь','Формат','Статус','Посещение'],rows||tableEmpty(4,'Открытий и записей пока нет.')));
   }catch(error){if(loading.isConnected)loading.textContent=error.message;}
 }
 async function markAttendance(value,button){
@@ -474,7 +476,7 @@ async function loadJourney(id,box,before){
     const data=await api('dialogs?view=journey&id='+encodeURIComponent(id)+(before?'&before='+encodeURIComponent(before):''));
     if(!box.isConnected)return;
     if(!before){
-      const meetings=data.bookings.map(b=>'<div class="path-book"><small>Запись · '+esc(when(b.registered_at))+' · '+(b.kind==='guest'?'Гость':'Участник')+'</small><strong>'+esc(b.title)+'</strong> · '+esc(bookingNames[b.status]||b.status)+'</div>').join('');
+      const meetings=data.bookings.map(b=>'<div class="path-book"><small>'+(b.status==='opened'?'Открытие · '+esc(when(b.opened_at)):'Запись · '+esc(when(b.registered_at))+' · '+(b.kind==='guest'?'Гость':'Участник'))+'</small><strong>'+esc(b.title)+'</strong> · '+esc(bookingNames[b.status]||b.status)+'</div>').join('');
       box.querySelector('[data-overview]').innerHTML=(data.first?'<p class="muted">Первое обращение в журнале · '+esc(when(data.first))+'</p>':'')+
         (meetings?'<h3>Встречи</h3>'+meetings:'')+'<h3>История · МСК</h3>';
     }
