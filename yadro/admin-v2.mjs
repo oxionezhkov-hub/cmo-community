@@ -1,4 +1,4 @@
-import {listUserEvents, listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
+import {meetingPaths, listUserEvents, listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
 import { browserAdminAuthenticated, browserAdminAuthRoute, browserAdminWriteAllowed } from './admin-login.mjs';
 
 // Server-only adapter for the CRM tab. The public HTML shell contains no account data.
@@ -195,6 +195,7 @@ async function paidAPI(request,db) {
   const cte="WITH wanted AS (SELECT value AS handle FROM json_each(?)), matches AS (SELECT w.handle, count(p.id) AS hits, min(p.id) AS pid, max(p.stage) AS stage, max(p.core_joined) AS joined FROM wanted w LEFT JOIN crm_people p ON lower(ltrim(p.username,'@'))=w.handle GROUP BY w.handle) ";
   const [snapshot]=await db.batch([
     db.prepare(cte+'SELECT handle,hits,stage,joined FROM matches').bind(names),
+    db.prepare(cte+"INSERT INTO crm_dialog(id,direction,ref,body,ts) SELECT pid,'system',?,'Оплата подтверждена при импорте',? FROM matches WHERE hits=1 AND (stage<>6 OR joined<>1)").bind(names,'PAID-'+crypto.randomUUID(),new Date().toISOString()),
     db.prepare(cte+'UPDATE crm_people SET stage=6,core_joined=1 WHERE id IN (SELECT pid FROM matches WHERE hits=1 AND (stage<>6 OR joined<>1))').bind(names)
   ]);
   for(const row of snapshot.results){
@@ -250,6 +251,11 @@ async function dialogsAPI(request,db,url) {
       ${before} ORDER BY ts DESC,seq DESC LIMIT 51`).bind(...params).all();
     const response={rows:results.slice(0,50),more:results.length>50};
     if(!cursor){
+      response.paths=await meetingPaths(db,id);
+      response.milestones=(await db.prepare(`SELECT ts,body FROM crm_dialog WHERE id=? AND direction='system'
+        AND (body LIKE 'Запустил · Анкета клуба · %' OR body LIKE 'Заполнил анкету · %'
+          OR body LIKE 'Начал регистрацию · %' OR ref LIKE 'BOT-%' OR ref LIKE 'PAID-%' OR ref LIKE 'stage:%')
+        ORDER BY ts,seq`).bind(id).all()).results;
       response.bookings=await listUserEvents(db,id);
       response.first=(await db.prepare("SELECT MIN(ts) ts FROM crm_dialog WHERE id=? AND direction='user'").bind(id).first())?.ts;
     }
@@ -353,6 +359,10 @@ export async function adminPage(request,env,html) {
     switch(url.pathname.slice(API.length)){
       case 'registrations':return await registrationsAPI(request,env,url);
       case 'events':return await eventsAPI(request,db);
+      case 'funnel':{
+        if(request.method!=='GET')fail(405,'Метод не поддерживается.');
+        return json({paths:await meetingPaths(db)});
+      }
       case 'users':return await usersAPI(request,db,env);
       case 'paid':return await paidAPI(request,db);
       case 'dialogs':return request.method==='POST'?await sendReply(request,env):await dialogsAPI(request,db,url);

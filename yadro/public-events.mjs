@@ -19,7 +19,7 @@ export async function hasHistoricalVisit(env, userId, now = Date.now()) {
 // An open is a CRM touchpoint only. Never insert it into the booking/reminder tables.
 const activitySQL=`
   WITH opens AS (
-    SELECT d.id AS user_id,d.ts,
+    SELECT d.id AS user_id,d.ts,d.seq,
       CASE WHEN instr(d.ref,':')>0 THEN substr(d.ref,instr(d.ref,':')+1)
         WHEN instr(f.body,'Запустил · Регистрация на встречу Ядра · ')=1
           THEN substr(f.body,length('Запустил · Регистрация на встречу Ядра · ')+1)
@@ -94,4 +94,79 @@ export async function setPublicAttendance(env, userId, eventId, status, now = Da
   if (!current || !['registered', 'attended', 'missed'].includes(current.status)) return { ok: false, reason: 'no_registration' };
   const still = await db.prepare('SELECT payload FROM crm_events WHERE id=?').bind(eventId).first();
   return { ok: false, reason: still?.payload === catalog.payload ? 'guest_conflict' : 'event_changed' };
+}
+
+// Only event-specific evidence goes into the funnel. Never infer payment from a URL.
+export async function meetingPaths(db,person=null){
+  const filter=person?' AND d.id=?':'';
+  const signals=await db.prepare(activitySQL+`
+    SELECT d.id,d.ts,d.seq,d.ref,d.body,o.event_id FROM crm_dialog d
+    LEFT JOIN opens o ON o.seq=d.seq
+    WHERE ((d.direction='system' AND (d.ref LIKE 'PUBLIC-%' OR d.ref LIKE 'FLOW-%' OR d.ref LIKE 'STEP-%' OR d.ref LIKE 'PAID-%'))
+      OR (d.direction='user' AND d.ref LIKE '%-callback' AND d.body IN ('Нажатие · Да, смогу','Нажатие · Прийти на встречу гостем'))
+      OR (d.direction='bot' AND d.body='Вступить в CMO Ядро'))
+    ${filter} ORDER BY d.id,d.seq`).bind(...(person?[person]:[])).all();
+  const bookings=await db.prepare('SELECT user_id,event_id,registered_at,status,kind FROM yadro_public_bookings WHERE user_id IS NOT NULL'+(person?' AND user_id=?':'')).bind(...(person?[person]:[])).all();
+  return buildPaths(signals.results,bookings.results);
+}
+
+export function buildPaths(signals,bookings){
+  const paths=new Map(),latestLink=new Map();
+  function get(id,event){
+    const key=id+':'+event;
+    if(!paths.has(key))paths.set(key,{id,event,steps:[]});
+    return paths.get(key);
+  }
+  function mark(path,key,ts){
+    const known=path.steps.find(s=>s.key===key);
+    if(!known)path.steps.push({key,ts});
+    else if(Date.parse(ts)<Date.parse(known.ts))known.ts=ts;
+    if(key==='link')latestLink.set(path.id,path);
+  }
+  let current,previous;
+  for(const s of signals){
+    const {id,ts,ref,body}=s;
+    if(id!==previous||ref.startsWith('FLOW-'))current=null;
+    previous=id;
+    if(ref.startsWith('FLOW-')){
+      const prefix='Запустил · Регистрация на встречу Ядра · ';
+      if(body.startsWith(prefix)&&EVENT.test(body.slice(prefix.length)))mark(get(id,body.slice(prefix.length)),'start',ts);
+      continue;
+    }
+    if(ref.startsWith('PAID-')){
+      const path=latestLink.get(id);
+      if(path)mark(path,'paid',ts);
+      continue;
+    }
+    if(ref.startsWith('STEP-')){
+      const [,step,event]=ref.split(':');
+      current=get(id,event);
+      mark(current,step,ts);
+      continue;
+    }
+    if(ref.startsWith('PUBLIC-3-')){
+      current=s.event_id?get(id,s.event_id):null;
+      if(current)mark(current,'open',ts);
+      continue;
+    }
+    // Older callbacks have no meeting ID. Only use the active registration session.
+    if(!current||Date.parse(ts)-Date.parse(current.steps.at(-1).ts)>3600000)continue;
+    if(body==='Нажатие · Да, смогу')mark(current,'yes',ts);
+    if(body==='Нажатие · Прийти на встречу гостем')mark(current,'guest',ts);
+    if(ref.startsWith('PUBLIC-2-'))mark(current,'form',ts);
+    if(ref.startsWith('PUBLIC-5-'))mark(current,'interest',ts);
+    if(body==='Вступить в CMO Ядро'&&current.steps.some(x=>x.key==='interest'))mark(current,'link',ts);
+  }
+  for(const b of bookings){
+    const path=get(b.user_id,b.event_id);
+    path.status=b.status;path.kind=b.kind;
+    if(b.status!=='waitlist'&&b.status!=='cancelled'){
+      // In older journals the form-complete entry was logged just after the booking commit.
+      const form=path.steps.find(s=>s.key==='form');
+      const lag=Date.parse(form?.ts)-Date.parse(b.registered_at);
+      if(lag>0&&lag<5000)form.ts=b.registered_at;
+      mark(path,'booked',b.registered_at);
+    }
+  }
+  return [...paths.values()].map(p=>({...p,steps:p.steps.sort((a,b)=>Date.parse(a.ts)-Date.parse(b.ts))}));
 }

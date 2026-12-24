@@ -191,6 +191,13 @@ async function dispatchTransition(env,id,s,events) {
   if(d.booking)await noteStage(env,id,4,d.update,'Запись на встречу подтверждена · '+d.booking);
   if(d.interest)await noteStage(env,id,5,d.update,'Запросил условия CMO Ядра');
   await deliverView(env,id,s,events,d.edit);
+  if(d.signal && s.flow.eventId){
+    const labels={yes:'Подтверждена готовность прийти',guest:'Выбран гостевой доступ',link:'Отправлена ссылка на оплату',interest:'Открыты условия Ядра',form:'Анкета для встречи готова'};
+    try{
+      await stmt(env.YADRO_REVIEW_DB,"INSERT OR IGNORE INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,'system',?,?,?)",
+      id,'STEP-'+d.update+':'+d.signal+':'+s.flow.eventId,labels[d.signal],d.signal==='link'?new Date().toISOString():d.started).run();
+    }catch{console.error('Meeting analytics unavailable');}
+  }
   if(d.payment && env.ADMIN_ID)await speak(env,env.ADMIN_ID,'Отправлена ссылка на вступление в CMO Ядро: '+d.payment+' (Telegram ID '+id+').');
   await stmt(env.YADRO_REVIEW_DB,"UPDATE yadro_public_state SET body=json_remove(body,'$.delivery') WHERE user_id=? AND revision=?",id,s.revision).run();
 }
@@ -251,7 +258,7 @@ export async function publicUpdate(u,env) {
     }
   }
   const events=await catalog(env),f=s.flow,before=copyBookings(f);
-  const d={update};s.delivery=d;s.active=true;
+  const d={update,started:new Date().toISOString()};s.delivery=d;s.active=true;
   const target=entry?.[2]||((action||'').startsWith('yadro_pick_')?action.slice(11):null);
   if(entry||target){
     discardRestart(f);
@@ -288,6 +295,12 @@ export async function publicUpdate(u,env) {
       if(f.step==='checkout')d.payment=[from.first_name,from.last_name,from.username&&'@'+from.username].filter(Boolean).join(' ')||id;
       if(action==='existing'&&!isPublicEvent(events.find(e=>e.id===f.eventId)))f.step='past';
     }
+  }
+  if(f.step!=='unavailable'){
+    if(action==='check')d.signal='yes';
+    if(action==='guest')d.signal='guest';
+    if(d.answers)d.signal='form';
+    if(d.interest)d.signal=d.payment?'link':'interest';
   }
   s.seen=[...(s.seen||[]).slice(-23),update];
   if(!await save(env,id,s,before)){
