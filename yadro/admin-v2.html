@@ -123,8 +123,12 @@ function conversion(){
   const users=app.users,total=users.length;
   if(!total)return '<div class="panel">'+blank('Пользователей пока нет.')+'</div>';
   const percent=(n,d)=>d?new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1}).format(n/d):'—';
-  const rows=steps.slice(1).map(([field,title],index)=>{
-    const previous=steps[index][0];
+  // Subscription can change independently of a user's saved CRM stage.
+  const funnel=[...steps.slice(0,2),['subscribed','Подписан на @cmocommunity'],...steps.slice(2)];
+  const pending=users.filter(user=>user.subscribed==null&&!user.checked_at).length;
+  const errors=users.filter(user=>user.subscribed==null&&user.checked_at).length;
+  const rows=funnel.slice(1).map(([field,title],index)=>{
+    const previous=funnel[index][0];
     const reached=users.filter(user=>joined(user[field]));
     const base=previous?users.filter(user=>joined(user[previous])):users;
     const withPrevious=previous?reached.filter(user=>joined(user[previous])).length:reached.length;
@@ -132,7 +136,7 @@ function conversion(){
     const width=reached.length/total*100;
     return '<tr><th scope="row">'+esc(title)+'</th><td>'+count(reached.length)+'</td><td>'+percent(reached.length,total)+'<div class="convbar" aria-hidden="true"><div style="width:'+width+'%"></div></div></td><td>'+percent(withPrevious,base.length)+' <span class="muted">('+count(withPrevious)+' из '+count(base.length)+')</span></td><td>'+count(skipped)+'</td></tr>';
   }).join('');
-  return '<p class="muted tab-help">Всего пользователей: '+count(total)+'. Доля от предыдущего этапа учитывает тех, у кого отмечены оба этапа. Последний столбец показывает пользователей без отметки на предыдущем этапе.</p>'+table(['Этап','Пользователей','От всех','От предыдущего этапа','Без предыдущего этапа'],rows);
+  return '<p class="muted tab-help">Всего в базе '+count(total)+' чел. Подписка учитывается по последней проверке. Ждут проверки '+count(pending)+' чел., ошибка проверки у '+count(errors)+' чел. Доля от предыдущего этапа учитывает тех, у кого отмечены оба этапа.</p>'+table(['Этап','Пользователей','От всех','От предыдущего этапа','Без предыдущего этапа'],rows);
 }
 function usersView(){
   const title=head('Пользователи',action('Обновить','reload',{glyph:'refresh'})+action('Импорт оплат','paid',{glyph:'upload',type:'primary'}));
