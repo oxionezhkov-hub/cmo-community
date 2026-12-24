@@ -17,12 +17,14 @@ const MEDIA_REF = 'fixture-media-ref';
 const SENTINEL = 'PRIVATE_CRM_CONTACT_FIXTURE';
 const PATH = '/yadro-admin';
 const schema = await readFile(new URL('./migrations/0002_crm.sql', import.meta.url), 'utf8');
+const channelSchema = await readFile(new URL('./migrations/0009_channel.sql', import.meta.url), 'utf8');
 const loginSchema = await readFile(new URL('./migrations/0004_admin_login.sql', import.meta.url), 'utf8');
 const html = await readFile(new URL('./admin-v2.html', import.meta.url), 'utf8');
 
 function sqliteD1() {
   const local = new DatabaseSync(':memory:');
   local.exec(schema);
+  local.exec(channelSchema);
   local.exec(loginSchema);
   return {
     local,

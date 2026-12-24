@@ -7,8 +7,8 @@ import {attachHooks,multipart,prepare,versionModules} from './release.mjs';
 
 const driver=[
   'const crmPath=new URL(request.url).pathname;',
-  'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','if (verified && await ownerUpdate(update,env))',
-  'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));','if(verified){try{await crmInbound(env,update);',
+  'adminPage(request,env,adminHtml)','ownerPage(request,env,ownerScreen)','if(verified){try{await crmInbound(env,update);','if (verified && await ownerUpdate(update,env))',
+  'ctx.waitUntil(runOwnerReminders(event,env,ownerDeliver));',
   'crmAdminCommand(env,update,WORKER_URL)',
   'answerCallbackQuery({ callback_query_id: cq.id, url: startLink(clubKey) });',
   ...Array(3).fill('const message = `Анкета\n<a href="${startLink(clubKey)}">Заполнить анкету</a>`;'),
@@ -20,6 +20,8 @@ function fixture(){
 test('checks verified login hook ordering, idempotency, and production integrations',()=>{
   const deployed=fixture();attachHooks(deployed);const patched=deployed.get('worker.js').toString();
   assert.ok(patched.indexOf('if(verified&&await browserAdminUpdate')<patched.indexOf('await crmInbound'));
+  assert.ok(patched.indexOf('await channelUpdate(update,env)')>patched.indexOf('await crmInbound(env,update)'));
+  assert.ok(patched.indexOf('await channelUpdate(update,env)')<patched.indexOf('await edtechEvent(update,env'));
   assert.equal(patched.split('${startLink(clubKey)}`').length - 1, 3);
   assert.ok(!patched.includes('Заполнить анкету'));
   attachHooks(deployed);assert.equal(deployed.get('worker.js').toString(),patched);

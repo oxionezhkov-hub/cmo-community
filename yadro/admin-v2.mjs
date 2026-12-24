@@ -161,7 +161,7 @@ async function registrationsAPI(request,env,url) {
 }
 async function usersAPI(request,db){
   if(request.method==='GET'){
-    const {results}=await db.prepare('SELECT '+columns+", (SELECT MAX(ts) FROM crm_dialog WHERE id=crm_people.id AND direction IN ('bot','admin','user')) AS dialog_at FROM crm_people ORDER BY last_active DESC,id").all();
+    const {results}=await db.prepare('SELECT '+columns+", (SELECT MAX(ts) FROM crm_dialog WHERE id=crm_people.id AND direction IN ('bot','admin','user')) AS dialog_at, (SELECT subscribed FROM channel_membership WHERE user_id=crm_people.id) AS subscribed, (SELECT checked_at FROM channel_membership WHERE user_id=crm_people.id) AS checked_at FROM crm_people ORDER BY last_active DESC,id").all();
     return json({users:results.map(publicPerson)});
   }
   if(request.method!=='POST')fail(405,'Метод не поддерживается.');

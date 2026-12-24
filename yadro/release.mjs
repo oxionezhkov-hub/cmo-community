@@ -12,7 +12,7 @@ const dir=join(root,'.wrangler','yadro-release');
 const account='db4d58ea02f7b78479cf98f3a55f0dd4';
 const workersAPI='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
 const endpoint=workersAPI+'scripts/cmo-razbory';
-const owned={'edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
+const owned={'channel.mjs':'channel.mjs','edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 
 export async function multipart(bytes){
@@ -96,6 +96,16 @@ export function attachHooks(files){
     once(main,hook);
   }
   if(!files.get('ai-sprint-integration.js').includes('AiSprintState')||!files.get('ai-sprint-integration.js').includes('crmFetch'))throw Error('AI Sprint / CRM integration missing from the deployed baseline.');
+  const channelImport='import {channelUpdate,channelSync} from "./channel.mjs";';
+  const watch='if(verified&&await channelUpdate(update,env))return new Response("OK");';
+  const scan='ctx.waitUntil(channelSync(env).catch(()=>console.error("Channel sync unavailable")));';
+  if(!main.includes(channelImport)){
+    const inbound=noticeGate;
+    once(main,inbound);
+    main=channelImport+'\n'+main.replace(inbound,watch+'\n    '+inbound).replace(publicTimer,publicTimer+scan);
+    files.set('worker.js',Buffer.from(main));
+  }
+  once(main,watch);once(main,scan);
   const login='if(verified&&await browserAdminUpdate(update,env))return new Response("OK");';
   const imported='import {browserAdminUpdate} from "./admin-login.mjs";';
   if(main.includes(login)){
