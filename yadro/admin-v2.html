@@ -446,7 +446,7 @@ function editEvent(id){
   const event=app.events.find(item=>String(item.id)===id)||{};
   const saved=Boolean(event.id);
   const cover=event.image||'';
-  const controls='<div class="form">'+field('Название','title',event.title,{required:true,extra:' maxlength="200"'})+field('Код встречи','id',event.id,{required:true,readonly:saved,extra:' pattern="[A-Za-z0-9_\\-]{1,36}" title="Используй латиницу, цифры, дефис или подчёркивание"'})+'<div class="form-grid">'+field('Начало по Москве','date',dateInput(event.date),{type:'datetime-local',required:true})+field('Длительность, минут','durationMinutes',event.durationMinutes||60,{type:'number',required:true,extra:' min="1" max="1440"'})+'</div>'+field('Имя спикера','speaker',event.speaker,{extra:' maxlength="160"'})+notes('О спикере','bio',event.bio,'maxlength="2500"')+notes('Описание встречи','description',event.description,'maxlength="5000"')+field('Ссылка на Zoom','zoom',event.zoom,{type:'url',extra:' placeholder="https://…"'})+(cover?'<div class="event">'+image(cover,'','event-image')+'<span class="muted">Текущая обложка</span></div>':'')+field('Ссылка на новую обложку','imageUrl')+'<label>Или загрузить JPEG, PNG или WebP до 600 КиБ<input class="field" type="file" name="imageFile" accept="image/jpeg,image/png,image/webp"></label><label class="check"><input type="checkbox" name="waitlist"'+(event.waitlist?' checked':'')+'> Включить лист ожидания</label><p class="error" role="alert"></p></div>';
+  const controls='<div class="form">'+field('Название','title',event.title,{required:true,extra:' maxlength="200"'})+field('Код встречи','id',event.id,{required:true,readonly:saved,extra:' pattern="[A-Za-z0-9_\\-]{1,36}" title="Используй латиницу, цифры, дефис или подчёркивание"'})+'<div class="form-grid">'+field('Начало по Москве','date',dateInput(event.date),{type:'datetime-local',required:true})+field('Длительность, минут','durationMinutes',event.durationMinutes||60,{type:'number',required:true,extra:' min="1" max="1440"'})+'</div>'+field('Имя спикера','speaker',event.speaker,{extra:' maxlength="160"'})+notes('О спикере','bio',event.bio,'maxlength="2500"')+notes('Описание встречи','description',event.description,'maxlength="5000"')+field('Ссылка на Zoom','zoom',event.zoom,{type:'url',extra:' placeholder="https://…"'})+(cover?'<div class="event">'+image(cover,'','event-image')+'<span class="muted">Текущая обложка</span></div>':'')+field('Ссылка на новую обложку','imageUrl')+'<label>Или выбери фото. Размер подберём автоматически<input class="field" type="file" name="imageFile" accept="image/*"></label><label class="check"><input type="checkbox" name="waitlist"'+(event.waitlist?' checked':'')+'> Включить лист ожидания</label><p class="error" role="alert"></p></div>';
   openModal(saved?'Редактировать встречу':'Новая встреча','<form data-form="event" data-value="'+esc(event.id||'')+'">'+controls+modalButtons('Сохранить')+'</form>',{focus:'input[name="title"]'});
 }
 const answerLabels={project:'Проект',issue:'Задача',help:'Как помочь',name:'Имя',role:'Роль',company:'Компания',bio:'О себе',goals:'Цели',request:'Запрос'};
@@ -533,6 +533,41 @@ async function media(button,ref){
 const readDataUrl = file => new Promise((resolve,reject)=>{
   const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Не удалось прочитать файл.'));reader.readAsDataURL(file);
 });
+async function prepareCover(file){
+  const limit=600*1024;
+  if(file.type==='image/svg+xml')throw new Error('Для обложки выбери фотографию или растровое изображение.');
+  const url=URL.createObjectURL(file);
+  const photo=new Image();
+  try{
+    photo.src=url;
+    try{await photo.decode();}
+    catch{throw new Error('Браузер не смог открыть изображение. Попробуй другое фото.');}
+    const width=photo.naturalWidth,height=photo.naturalHeight;
+    if(file.size<=limit && /^image\/(jpeg|png|webp)$/.test(file.type) && width+height<=10000){
+      return readDataUrl(file);
+    }
+    const canvas=document.createElement('canvas');
+    const ctx=canvas.getContext('2d');
+    if(!ctx)throw new Error('Браузер не смог подготовить обложку.');
+    ctx.imageSmoothingEnabled=true;
+    for(let edge=Math.min(2048,Math.max(width,height));edge>0;edge=Math.floor(edge*0.8)){
+      const scale=edge/Math.max(width,height);
+      canvas.width=Math.max(1,Math.round(width*scale));
+      canvas.height=Math.max(1,Math.round(height*scale));
+      ctx.imageSmoothingQuality='high';
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(photo,0,0,canvas.width,canvas.height);
+      for(const quality of [0.93,0.86,0.78]){
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+        if(!blob)break;
+        if(blob.size<=limit)return readDataUrl(blob);
+      }
+      if(edge<=640)break;
+    }
+    throw new Error('Не удалось подготовить обложку. Попробуй другое фото.');
+  }finally{URL.revokeObjectURL(url);}
+}
 async function saveEvent(form,data){
   const id=String(data.id||'').trim();
   const current=app.events.find(event=>String(event.id)===form.dataset.value);
@@ -543,7 +578,12 @@ async function saveEvent(form,data){
   const file=data.imageFile;
   let image=String(data.imageUrl||'').trim()||current?.image||'';
   if(data.imageUrl&&!safeUrl(image,true))throw new Error('Проверь ссылку на изображение.');
-  if(file?.size){if(file.size>614400||!/^image\/(?:png|jpeg|webp)$/.test(file.type))throw new Error('Выбери JPEG, PNG или WebP до 600 КиБ.');image=await readDataUrl(file);}
+  if(file?.size){
+    const button=form.querySelector('button[type="submit"]'),text=button.textContent;
+    button.textContent='Готовлю обложку…';
+    try{image=await prepareCover(file);}finally{button.textContent=text;}
+    if(!form.isConnected||!$('#modal').open)return;
+  }
   const item={...current,id,title,date:date.toISOString(),speaker:String(data.speaker||'').trim(),bio:String(data.bio||'').trim(),description:String(data.description||'').trim(),image,zoom,durationMinutes:Number(data.durationMinutes),waitlist:Boolean(data.waitlist)};
   const result=await api('events','PUT',item);
   if(!result.event)throw new Error('Сервер не подтвердил сохранение.');
