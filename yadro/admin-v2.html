@@ -48,6 +48,41 @@
   .event-actions{gap:4px}
   .event-actions .button.icon-only{width:32px;padding:5px}
 }
+.route-tools,.trail-row,.metric{display:grid;align-items:center;gap:14px}
+.route-tools{grid-template-columns:minmax(0,1fr) auto;margin:15px 0}
+.route-tools .field{min-width:0;text-overflow:ellipsis}
+.route-tools .segmented{margin:0;flex-wrap:wrap}
+.journey-stats+h3{margin:24px 0 12px}
+.path-tags:empty{display:none}
+.journey-stats{padding:10px 16px}
+.metric{grid-template-columns:minmax(0,1fr) repeat(3,minmax(78px,11%));text-align:center;padding:8px 0;font-variant-numeric:tabular-nums}
+.metric+.metric,.trail-row+.trail-row{border-top:1px solid var(--line)}
+.metric.muted{font-size:13px}
+.metric :first-child{text-align:left}
+.metric button,.trail-row{border:0;background:transparent;padding:10px;border-radius:10px}
+.metric button:first-child{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px}
+.metric b{font-size:19px}
+.metric i{grid-column:1/-1;background:var(--bg);height:9px;border-radius:9px;overflow:hidden}
+.metric em{display:block;height:100%;background:linear-gradient(90deg,#eb674a,#bb331d);border-radius:9px}
+.metric:last-child em{background:var(--good)}
+.metric button:last-child,.trail-row b,.trip p{color:var(--accent);font-weight:600}
+.metric button:hover,.metric button[aria-pressed=true],.trail-row:hover{background:var(--accent-bg)}
+.trail-row{width:100%;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;text-align:left;padding:14px 18px;overflow-wrap:anywhere}
+.trail-row small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trip{border:1px solid var(--line);border-radius:14px;padding:16px;margin:12px 0;overflow-wrap:anywhere}
+.trip p{margin:5px 0 16px}
+.trip .path-log li:last-child{padding-bottom:0}
+[data-path] summary{font-weight:600;cursor:pointer;padding:12px 0}
+@media(max-width:850px){
+ .route-tools{grid-template-columns:minmax(0,1fr)}
+ .metric{grid-template-columns:minmax(0,1fr) 14% 14% 18%;font-size:12px;gap:4px}
+ .metric.muted{font-size:11px}
+ .metric button{padding:6px 3px}
+ .metric b{font-size:15px}
+ .journey-stats{padding:6px 8px}
+ .trail-row{grid-template-columns:minmax(0,1fr) auto;gap:5px}
+ .trail-row>span{grid-row:2;grid-column:1/-1;font-size:13px}
+}
 </style>
 </head>
 <body>
@@ -85,7 +120,7 @@ const asDate = value => new Date(typeof value === 'number' || /^\d{10,13}$/.test
 const when = value => Number.isFinite(+asDate(value)) ? moscowDate.format(asDate(value)) : '—';
 const dateInput = value => Number.isFinite(+asDate(value)) ? new Date(+asDate(value)+10800000).toISOString().slice(0,16) : '';
 const dateValue = value => Number.isFinite(+asDate(value)) ? +asDate(value) : 0;
-const app = { page:'events', events:[], users:[], loaded:{events:false,users:false}, loading:{events:false,users:false}, errors:{}, user:'', userTab:'list', sort:'active', query:'', dialogQuery:'', history:{id:'',rows:[],more:false,loading:false,error:''}, toastTimer:null };
+const app = {route:'meeting',meeting:'',slice:'hit-0',pathRequest:0,page:'events', events:[], users:[], loaded:{events:false,users:false}, loading:{events:false,users:false}, errors:{}, user:'', userTab:'list', sort:'active', query:'', dialogQuery:'', history:{id:'',rows:[],more:false,loading:false,error:''}, toastTimer:null };
 const drafts=new Map(),sending=new Set();
 const login = { authenticated:false };
 const loginChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('cmo-yadro-admin-session') : null;
@@ -153,7 +188,7 @@ function segmentButton(n,key){
 }
 function userRows(){
   const users=sortedUsers(matching(app.users.filter(u=>inSegment(u,app.segment)),app.query));
-  const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Канал">'+label(subscription(user),user.subscribed===1?'good':user.subscribed===0?'bad':'')+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Путь','journey',{type:'small',value:userKey(user)})+' '+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
+  const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Канал">'+label(subscription(user),user.subscribed===1?'good':user.subscribed===0?'bad':'')+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Путь · CJM','journey',{type:'small',value:userKey(user)})+' '+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
   return table(['Пользователь','Этап','Доставка в боте','Канал','Активность (МСК)',''],body||tableEmpty(6,app.query?'По этому запросу никого нет.':'Пользователей пока нет.'),count(users.length)+' из '+count(app.users.length),true);
 }
 function subscribersCSV(users){
@@ -179,6 +214,93 @@ async function exportSubscribers(){
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
   toast('Подтверждённых подписчиков в файле · '+count(total));
 }
+const journeyNames={start:'Запуск по ссылке',open:'Открытие встречи',yes:'«Да, смогу»',guest:'Выбор гостевого участия',form:'Анкета готова',booked:'Запись подтверждена',attended:'Посещение отмечено',interest:'Интерес к Ядру',link:'Бот отправил ссылку на оплату',paid:'Оплата подтверждена импортом'};
+const routes={
+  entry:['Вход',['start','open','yes']],
+  meeting:['Запись',['open','yes','booked','attended']],
+  guest:['Гости',['open','yes','guest','form','booked']],
+  core:['Ядро',['open','interest','link','paid']]
+};
+function reachedStep(path,keys){
+  let at=0;
+  for(const key of keys){
+    if(key==='attended')return path.status==='attended';
+    const mark=path.steps.find(s=>s.key===key&&dateValue(s.ts)>=at);
+    if(!mark)return false;
+    at=dateValue(mark.ts);
+  }
+  return true;
+}
+function pathTitle(path){
+  return app.events.find(e=>e.id===path.event)?.title||path.event;
+}
+function journeyResult(path,user){
+  const has=k=>path.steps.some(s=>s.key===k);
+  if(has('paid'))return 'Оплата подтверждена';
+  if(has('link'))return joined(user.core_joined)?'Ссылка отправлена · уже в Ядре':'Ссылка отправлена · нет подтверждения оплаты';
+  if(has('interest'))return 'Интерес к Ядру · без ссылки на оплату';
+  if(path.status)return bookingNames[path.status]||path.status;
+  if(has('guest'))return has('form')?'Анкета готова · нет записи':'Выбран гостевой доступ · нет записи';
+  if(has('yes'))return 'Готов прийти · нет записи';
+  if(has('open'))return 'Открытие без записи';
+  return 'Запуск без открытия встречи';
+}
+function journeyMap(paths,user){
+  return [...paths].sort((a,b)=>dateValue(b.steps.at(-1)?.ts)-dateValue(a.steps.at(-1)?.ts)).map(p=>{
+    const nodes=p.steps.map((s,i)=>{
+      const seconds=i?Math.max(0,Math.round((dateValue(s.ts)-dateValue(p.steps[i-1].ts))/1000)):0;
+      const elapsed=seconds<60?seconds+' с':seconds<3600?Math.floor(seconds/60)+' мин':seconds<86400?Math.floor(seconds/3600)+' ч':Math.floor(seconds/86400)+' дн.';
+      return '<li><time>'+esc(when(s.ts))+(seconds?' · +'+elapsed:'')+'</time><strong>'+esc(journeyNames[s.key]||s.key)+'</strong></li>';
+    }).join('');
+    return '<section class="trip"><strong>'+esc(pathTitle(p))+'</strong><p>'+esc(journeyResult(p,user))+'</p><ol class="path-log">'+nodes+'</ol>'+
+      (p.status&&p.steps.some(s=>['interest','link','paid'].includes(s.key))?label(bookingNames[p.status]):'')+'</section>';
+  }).join('');
+}
+function insights(){
+  if(!app.paths)return '<div class="panel">'+blank(app.pathError||'Собираю пути…')+'</div>';
+  const list=app.paths.filter(p=>!app.meeting||p.event===app.meeting);
+  const keys=routes[app.route][1];
+  const options=app.events.map(e=>'<option value="'+esc(e.id)+'"'+(app.meeting===e.id?' selected':'')+'>'+esc(e.title)+'</option>').join('');
+  const nav=Object.entries(routes).map(([key,[name]])=>'<button class="tab" data-action="route" data-value="'+key+'" aria-pressed="'+(app.route===key)+'">'+name+'</button>').join('');
+  const cohorts=keys.map((_,i)=>new Set(list.filter(p=>reachedStep(p,keys.slice(0,i+1))).map(p=>p.id)));
+  const base=cohorts[0].size;
+  const pct=(n,d)=>d?(100*n/d).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%':'—';
+  const [kind,num]=app.slice.split('-');
+  const groups={};
+  const bars=cohorts.map((ids,i)=>{
+    const prior=cohorts[i-1]||ids;
+    const lost=new Set([...prior].filter(id=>!ids.has(id)));
+    groups['hit-'+i]=ids;groups['lost-'+i]=lost;
+    const btn=(k,value)=>'<button data-action="slice" data-value="'+k+'-'+i+'" aria-pressed="'+(app.slice===k+'-'+i)+'">'+value+'</button>';
+    return '<div class="metric">'+btn('hit','<span>'+journeyNames[keys[i]]+'</span><b>'+count(ids.size)+'</b><i><em style="width:'+(base?100*ids.size/base:0)+'%"></em></i>')+
+      '<span>'+pct(ids.size,base)+'</span><span>'+(i?pct(ids.size,prior.size):'—')+'</span>'+(i?btn('lost',count(lost.size)):'<span>—</span>')+'</div>';
+  }).join('');
+  const selectedIds=groups[app.slice];
+  const title=kind==='lost'?'Без перехода на шаг «'+journeyNames[keys[num]]+'»':journeyNames[keys[num]];
+  const people=app.users.filter(u=>selectedIds.has(userKey(u)));
+  const pathsById=new Map();
+  for(const path of list){
+    if(!selectedIds.has(path.id)||!reachedStep(path,keys.slice(0,Number(num)+(kind==='lost'?0:1))))continue;
+    const prev=pathsById.get(path.id);
+    if(!prev||dateValue(path.steps.at(-1)?.ts)>dateValue(prev.steps.at(-1)?.ts))pathsById.set(path.id,path);
+  }
+  const lines=sortedUsers(people).map(u=>{
+    const p=pathsById.get(userKey(u));
+    return '<button class="trail-row" data-action="journey" data-value="'+esc(u.id)+'">'+person(u)+'<span>'+esc(journeyResult(p,u))+'<small>'+esc(pathTitle(p))+'</small></span><b>Путь ›</b></button>';
+  }).join('');
+  return '<div class="route-tools"><select class="field" id="meeting-filter" aria-label="Встреча"><option value="">Все встречи</option>'+options+'</select><div class="segmented">'+nav+'</div></div>'+
+    '<section class="panel journey-stats"><div class="metric muted"><span>Этап · чел.</span><span>От входа</span><span>От пред.</span><span>Без шага</span></div>'+bars+'</section>'+
+    '<h3>'+esc(title)+' · '+count(people.length)+'</h3><section class="panel">'+(lines||blank('На этом шаге пока никого нет.'))+'</section>';
+}
+async function loadPaths(){
+  const req=++app.pathRequest;
+  app.paths=null;app.pathError='';render();
+  try{
+    const data=await api('funnel');
+    if(req===app.pathRequest)app.paths=data.paths;
+  }catch(err){if(req===app.pathRequest)app.pathError=err.message;}
+  if(req===app.pathRequest)render();
+}
 function conversion(){
   const users=app.users,total=users.length;
   if(!total)return '<div class="panel">'+blank('Пользователей пока нет.')+'</div>';
@@ -203,13 +325,14 @@ function conversion(){
 function usersView(){
   const title=head('Пользователи',action('Обновить','reload',{glyph:'refresh'})+action('Подписчики ↓ CSV','export-subscribers')+action('Импорт оплат','paid',{glyph:'upload',type:'primary'}));
   const notice=statusPanel('users');if(notice)return title+notice;
-  const tabs='<div class="segmented" aria-label="Вид">'+[['list','Список'],['conversion','Конверсия']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
+  const tabs='<div class="segmented" aria-label="Вид">'+[['list','Список'],['funnel','Воронка'],['conversion','Этапы CRM']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
+  if(app.userTab==='funnel')return title+tabs+insights();
   if(app.userTab==='conversion')return title+tabs+conversion();
   const sorts=[['active','По последней активности'],['name','По имени'],['stage','По этапу'],['id','По Telegram ID'],['blocked','Сначала заблокированные'],['subscription','Подписка на канал'],['subscription-reverse','Подписка в обратном порядке'],['username','По username'],['username-reverse','По username в обратном порядке'],['active-reverse','Сначала давняя активность'],['name-reverse','По имени от Я до А'],['stage-reverse','Сначала ранние этапы'],['id-reverse','По убыванию Telegram ID'],['blocked-reverse','Сначала без отметки блокировки']];
   let filter='';
   if(app.segment){
     const [mode,i]=app.segment.split('-');
-    filter='<div class="path-tags">'+action('← К конверсии','user-tab',{value:'conversion'})+action(({current:'Сейчас',all:'С отметкой',skip:'Без предыдущего этапа'})[mode]+' · '+funnel[i][1]+' ×','segment')+'</div>';
+    filter='<div class="path-tags">'+action('← К этапам CRM','user-tab',{value:'conversion'})+action(({current:'Сейчас',all:'С отметкой',skip:'Без предыдущего этапа'})[mode]+' · '+funnel[i][1]+' ×','segment')+'</div>';
   }
   return title+tabs+filter+'<div class="tools">' +search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
 }
@@ -303,6 +426,7 @@ async function request(path,method='GET',body){
 }
 async function api(path,method,body){return (await request(path,method,body)).json();}
 function showLogin(note=''){
+  app.paths=null;app.pathRequest++;app.userTab='list';app.segment='';
   drafts.clear();
   login.authenticated=false;
   if($('#modal').open)$('#modal').close();
@@ -319,7 +443,8 @@ function loginResult(result){
   if(result.status!=='authenticated'){showLogin();return}
   if(login.authenticated)return;
   login.authenticated=true;$('#login').hidden=true;$('#login').replaceChildren();$('#layout').hidden=false;
-  navigate('events');
+  if(location.hash==='#funnel')openFunnel();
+  else navigate('events');
 }
 async function auth(path,method='GET'){return api('auth/'+path,method);}
 async function signIn(form,{password}){
@@ -406,7 +531,7 @@ async function registrations(id){
       const handle=p.name&&p.username?' · @'+p.username:'';
       const writable=ended&&['registered','attended','missed'].includes(p.status);
       const buttons=writable?['attended','missed'].filter(status=>status!==p.status).map(status=>action(bookingNames[status],'mark-attendance',{value:id+'|'+p.user_id+'|'+status,type:'small'})).join(''):'';
-      return '<tr><td>'+esc(who+handle)+'</td><td>'+esc(p.status==='opened'?'—':p.kind==='guest'?'Гость':'Участник')+'</td><td>'+esc(bookingNames[p.status]||p.status)+'</td><td>'+buttons+'</td></tr>';
+      return '<tr><td>'+esc(who+handle)+' '+action('Путь','event-path',{type:'small',value:p.user_id})+'</td><td>'+esc(p.status==='opened'?'—':p.kind==='guest'?'Гость':'Участник')+'</td><td>'+esc(bookingNames[p.status]||p.status)+'</td><td>'+buttons+'</td></tr>';
     }).join('');
     const booked=data.people.filter(p=>['registered','attended','missed'].includes(p.status)).length;
     const opened=data.people.filter(p=>p.status==='opened').length;
@@ -472,10 +597,10 @@ function showJourney(id){
   const user=app.users.find(u=>userKey(u)===id);
   if(!user)return;
   const tags=funnel.slice(1).filter(([field])=>joined(user[field])).map(([,title])=>label(title,'good')).join('');
-  openModal('Путь пользователя','<div class="detail">'+person(user,true)+
+  openModal('Путь пользователя · CJM','<div class="detail">'+person(user,true)+
     '<div class="actions">'+action('Профиль','user-detail',{value:id})+action('Диалог','select-user',{value:id,glyph:'chat'})+'</div>'+
-    '<h3>Сейчас · '+esc(steps[stage(user)][1])+'</h3><div class="path-tags">'+tags+'</div>'+
-    '<div data-path><div data-overview></div><ol class="path-log"></ol><div data-next></div></div></div>');
+    '<h3>Этап CRM · '+esc(steps[stage(user)][1])+'</h3><div class="path-tags">'+tags+'</div>'+
+    '<div data-path><div data-overview></div><details><summary>Журнал бота и нажатий</summary><ol class="path-log"></ol><div data-next></div></details></div></div>');
   return loadJourney(id,$('#modal [data-path]'));
 }
 async function loadJourney(id,box,before){
@@ -486,17 +611,27 @@ async function loadJourney(id,box,before){
     const data=await api('dialogs?view=journey&id='+encodeURIComponent(id)+(before?'&before='+encodeURIComponent(before):''));
     if(!box.isConnected)return;
     if(!before){
+      const maps=journeyMap(data.paths||[],app.users.find(u=>userKey(u)===id)||{});
+      const clubs={ai:'Заработок с AI',agency:'Агентства',seo:'SEO',edtech:'EdTech',sales:'Sales',b2b:'B2B'};
+      const milestones=(data.milestones||[]).map(row=>{
+        const text=row.body.replace(/^Запустил · Анкета клуба · (.+)$/,(_,code)=>'Открытие анкеты · '+(clubs[code]||code))
+          .replace(/^Ручная смена этапа: (\d) → (\d)$/,(_,a,b)=>'Администратор · '+steps[a]?.[1]+' → '+steps[b]?.[1]);
+        return '<li><time>'+esc(when(row.ts))+'</time>'+esc(text)+'</li>';
+      }).join('');
+      box.querySelector('details').open=!maps&&!milestones;
       const meetings=data.bookings.map(b=>'<div class="path-book"><small>'+(b.status==='opened'?'Открытие · '+esc(when(b.opened_at)):'Запись · '+esc(when(b.registered_at))+' · '+(b.kind==='guest'?'Гость':'Участник'))+'</small><strong>'+esc(b.title)+'</strong> · '+esc(bookingNames[b.status]||b.status)+'</div>').join('');
       box.querySelector('[data-overview]').innerHTML=(data.first?'<p class="muted">Первое обращение в журнале · '+esc(when(data.first))+'</p>':'')+
-        (meetings?'<h3>Встречи</h3>'+meetings:'')+'<h3>История · МСК</h3>';
+        (maps?'<h3>По встречам · МСК</h3>'+maps:meetings)+
+        (milestones?'<h3>Клубы и другие события · МСК</h3><ol class="path-log">'+milestones+'</ol>':'');
     }
-    box.querySelector('ol').insertAdjacentHTML('beforeend',data.rows.map(row=>{
+    box.querySelector('details ol').insertAdjacentHTML('beforeend',data.rows.map(row=>{
       const text=row.body.replace(/^Ручная смена этапа: (\d) → (\d)$/,(_,a,b)=>'Администратор · '+steps[a]?.[1]+' → '+steps[b]?.[1]);
       return '<li class="'+(row.direction==='bot'?'tap':'')+'"><time>'+esc(when(row.ts))+(row.direction==='bot'?' · Бот':'')+'</time>'+esc(text)+'</li>';
     }).join(''));
     before=data.rows.at(-1)?.seq;
-    next.innerHTML=data.more?more('Более ранние события'):box.querySelector('li')?'':'Событий с датами пока нет.';
+    next.innerHTML=data.more?more('Более ранние события'):box.querySelector('details li')?'':'Событий с датами пока нет.';
   }catch{
+    box.querySelector('details').open=true;
     next.innerHTML='Не удалось загрузить путь. '+more('Повторить');
   }
 }
@@ -617,6 +752,13 @@ async function importPaid(form,data){
   await load('users',true);
 }
 const saves={login:signIn,reply:sendReply,event:saveEvent,stage:saveStage,paid:importPaid,links:saveLinks};
+async function openFunnel(){
+  app.page='users';app.userTab='funnel';app.segment='';
+  await Promise.all([load('users'),load('events'),loadPaths()]);
+}
+window.addEventListener('hashchange',()=>{
+  if(login.authenticated&&location.hash==='#funnel')openFunnel();
+});
 async function navigate(page){
   if(!menu.some(([key])=>key===page))return;
   app.page=page;render();scrollTo(0,0);
@@ -628,11 +770,14 @@ const actions={
   registrations,
   'mark-attendance':markAttendance,
   'sign-out':signOut,
-  reload:async()=>{await load(app.page==='events'?'events':'users',true);if(app.page==='dialogs'&&selected())await chooseUser(app.user);},
+  reload:async()=>{await load(app.page==='events'?'events':'users',true);if(app.page==='users'&&app.userTab==='funnel')await loadPaths();if(app.page==='dialogs'&&selected())await chooseUser(app.user);},
   'edit-event':editEvent,
   links:editLinks,
-  'user-tab':value=>{if(value==='list'||value==='conversion'){app.userTab=value;app.segment="";render();}},
+  route:key=>{app.route=key;app.slice='hit-0';render();},
+  slice:key=>{app.slice=key;render();},
+  'user-tab':value=>{if(value==='funnel'){app.userTab=value;app.segment='';return loadPaths();}if(value==='list'||value==='conversion'){app.userTab=value;app.segment="";render();}},
   segment:key=>{app.segment=key;app.userTab='list';app.query='';render();},
+  'event-path':async id=>{if(!app.loaded.users)await load('users');return showJourney(id);},
   journey:showJourney,
   'journey-more':(id,button)=>loadJourney(id,button.closest('[data-path]'),button.dataset.before),
   'user-detail':userDetail,
@@ -669,6 +814,7 @@ document.addEventListener('input',event=>{
   }
 });
 document.addEventListener('change',event=>{
+  if(event.target.id==='meeting-filter'){app.meeting=event.target.value;app.slice='hit-0';render();}
   if(event.target.id==='user-sort'){app.sort=event.target.value;const box=$('#user-table');box.innerHTML=userRows();showAvatars(box);}
 });
 document.addEventListener('error',event=>{

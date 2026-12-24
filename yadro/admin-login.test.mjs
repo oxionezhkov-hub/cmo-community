@@ -256,3 +256,19 @@ test('journey isolates contacts, resolves bookings and paginates actions at iden
   assert.deepEqual(b.rows.map(x=>x.body),['Открыл 0']);
   assert.equal(b.more,false);
 });
+
+test('funnel requires login and only attributes a paid import once after link delivery',async()=>{
+  const {db,env}=fixture(),client=browser(),url=PATH+'/api/funnel';
+  assert.equal((await browserRequest(env,client,url)).status,401);
+  client.absorb(await browserAuth(env,client,'password',{body:{password}}));
+  db.local.exec(await readFile(new URL('./migrations/0005_public_registration.sql',import.meta.url),'utf8'));
+  db.local.prepare("UPDATE crm_people SET username='lead_case' WHERE id=?").run(String(CONTACT));
+  for(const key of ['open','interest','link']){
+    db.local.prepare("INSERT INTO crm_dialog(id,direction,ref,ts) VALUES(?,'system',?,?)").run(String(CONTACT),'STEP-1:'+key+':fg','2025-01-01T10:00:00Z');
+  }
+  const read=async()=> (await (await browserRequest(env,client,url)).json()).paths[0].steps.map(s=>s.key);
+  assert.deepEqual(await read(),['open','interest','link']);
+  for(let i=0;i<2;i++)assert.equal((await browserRequest(env,client,PATH+'/api/paid',{method:'POST',body:{usernames:['lead_case']}})).status,200);
+  assert.deepEqual(await read(),['open','interest','link','paid']);
+  assert.equal(db.local.prepare("SELECT count(*) n FROM crm_dialog WHERE ref LIKE 'PAID-%'").get().n,1);
+});

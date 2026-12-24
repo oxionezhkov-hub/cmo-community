@@ -143,3 +143,27 @@ test('admin event lists include unique opens, preserve booking state and never e
   register('11');
   assert.deepEqual((await listPublicRegistrants(env,EVENT)).map(r=>r.status),['registered','cancelled']);
 });
+
+test('meeting funnel keeps event boundaries, repeated steps, visits and paid import distinct',async()=>{
+  const {meetingPaths}=await import('./public-events.mjs');
+  const {env,register,local}=fixture();
+  const add=local.prepare('INSERT INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,?,?,?,?)');
+  const system=(ref,text='')=>add.run('11','system',ref,text,BEFORE);
+  system('FLOW-1','Запустил · Регистрация на встречу Ядра · '+EVENT);
+  system('PUBLIC-3-1:'+EVENT);
+  add.run('11','user','IN-11-2-callback','Нажатие · Да, смогу',BEFORE);
+  system('STEP-2:yes:'+EVENT);
+  system('PUBLIC-5-3');
+  system('PUBLIC-5-4');
+  add.run('11','bot','OUT-11-5','Вступить в CMO Ядро',BEFORE);
+  system('PUBLIC-3-6:second');
+  system('PAID-7');
+  register('11','attended','guest','second');
+  register('22','waitlist');
+  const paths=await meetingPaths(env.YADRO_REVIEW_DB,'11');
+  assert.equal(paths.length,2);
+  assert.deepEqual(paths[0].steps.map(s=>s.key),['start','open','yes','interest','link','paid']);
+  assert.deepEqual(paths[1].steps.map(s=>s.key),['open','booked']);
+  assert.equal(paths[1].status,'attended');
+  assert.equal((await meetingPaths(env.YADRO_REVIEW_DB)).find(p=>p.id==='22').steps.length,0);
+});
