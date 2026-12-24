@@ -39,7 +39,7 @@ node yadro/release.mjs --snapshot /tmp/cmo-worker.multipart --out /tmp/cmo-worke
 
 - `owner-preview/test.js` and `owner-preview/funnel.js` handle owner-only event links, registration, followups and calendar links.
 - `owner-preview/reminders.js` implements per-run D1 claims for the three event reminders.
-- `admin-v2.mjs`, `admin-v2.html` and `admin-login.mjs` serve the event editor, CRM, attachments and owner-approved browser login.
+- `admin-v2.mjs`, `admin-v2.html` and `admin-login.mjs` serve the event editor, CRM, attachments and password login with a persistent 30-day browser session. Apply 0012_admin_password.sql and populate row 1 with a fresh random salt (UTF-8) and a PBKDF2-SHA256 verifier (100000 iterations, 32 bytes in lowercase hex). Rotate the salt with each password change to revoke existing sessions.
 - `crm-history.mjs` journals Telegram activity using the shared D1 database.
 - `backfill-crm.mjs` provides the historical KV-to-CRM import. Its default mode reports counts without writing.
 - `migrations/` contains the owner test, CRM, reminders and browser session schemas. Event entries and links are maintained through the live administration interface.
