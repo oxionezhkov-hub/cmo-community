@@ -61,7 +61,7 @@ const dateInput = value => Number.isFinite(+asDate(value)) ? new Date(+asDate(va
 const dateValue = value => Number.isFinite(+asDate(value)) ? +asDate(value) : 0;
 const app = { page:'events', events:[], users:[], loaded:{events:false,users:false}, loading:{events:false,users:false}, errors:{}, user:'', userTab:'list', sort:'active', query:'', dialogQuery:'', history:{id:'',rows:[],more:false,loading:false,error:''}, toastTimer:null };
 const drafts=new Map(),sending=new Set();
-const login = { authenticated:false, challenge:null, timer:null, busy:false, polling:false };
+const login = { authenticated:false };
 const loginChannel = typeof BroadcastChannel==='function' ? new BroadcastChannel('cmo-yadro-admin-session') : null;
 const labels = {blocked:'Заблокирован',active:'Доступен',unknown:'Неизвестно'};
 function safeUrl(value,image=false){
@@ -232,9 +232,8 @@ async function request(path,method='GET',body){
 }
 async function api(path,method,body){return (await request(path,method,body)).json();}
 function showLogin(note=''){
-  clearTimeout(login.timer);
   drafts.clear();
-  login.authenticated=false;login.challenge=null;
+  login.authenticated=false;
   if($('#modal').open)$('#modal').close();
   $('#layout').hidden=true;$('#login').hidden=false;
   $('#main').replaceChildren();
@@ -242,57 +241,19 @@ function showLogin(note=''){
   app.history={id:'',rows:[],more:false,loading:false,error:''};
   for(const imagePromise of activePortraits.values())imagePromise.then(src=>{if(src)URL.revokeObjectURL(src);});
   activePortraits.clear();
-  $('#login').innerHTML='<section class="panel login-card"><h1>Вход в админку Ядра</h1><p class="muted">Подтверди вход в боте с аккаунта владельца.</p><p class="error login-note" id="login-note" role="status">'+esc(note)+'</p>'+action('Войти через Telegram','sign-in',{type:'primary'})+'</section>';
-}
-function openAdmin(){
-  clearTimeout(login.timer);login.challenge=null;
-  if(login.authenticated)return;
-  login.authenticated=true;$('#login').hidden=true;$('#layout').hidden=false;
-  navigate('events');
-}
-function showChallenge(result){
-  const url=String(result.url||'');
-  if(!/^https:\/\/t\.me\/cmo_razbory_bot\?start=adminlogin_[A-Za-z0-9_-]{32}$/.test(url)||!/^[A-F0-9]{4} [A-F0-9]{4}$/.test(result.code)||!Number.isFinite(result.expiresAt)){showLogin('Не удалось создать запрос на вход. Попробуй ещё раз.');return;}
-  login.challenge=result;
-  $('#login').innerHTML='<section class="panel login-card"><h1>Подтверди вход</h1><p class="muted">Открой бота, нажми «Запустить» и сравни код. После подтверждения вернись на эту страницу.</p><div class="login-code"><span class="muted">Код проверки</span><strong>'+esc(result.code)+'</strong></div><a class="button primary" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Открыть Telegram</a><p class="muted" id="login-note" role="status">Ждём подтверждения в Telegram</p><div>'+action('Новый код','sign-in',{type:'small'})+'</div></section>';
-  schedulePoll();
+  $('#login').innerHTML='<form class="panel login-card" data-form="login" method="post"><h1>Вход в админку Ядра</h1><label for="password">Пароль</label><input class="field" id="password" name="password" type="password" required maxlength="256" autocomplete="current-password"><p class="error login-note" role="alert">'+esc(note)+'</p><button class="button primary" type="submit">Войти</button><small class="muted">Вход сохранится на этом устройстве на 30 дней.</small></form>';
+  $('#password').focus();
 }
 function loginResult(result){
-  if(result.status==='authenticated')openAdmin();
-  else if(result.status==='pending')showChallenge(result);
-  else if(result.status==='denied')showLogin('Вход отклонён. Можно создать новый код.');
-  else if(result.status==='expired')showLogin('Код истёк. Создай новый для входа.');
-  else showLogin();
+  if(result.status!=='authenticated'){showLogin();return}
+  if(login.authenticated)return;
+  login.authenticated=true;$('#login').hidden=true;$('#login').replaceChildren();$('#layout').hidden=false;
+  navigate('events');
 }
 async function auth(path,method='GET'){return api('auth/'+path,method);}
-function schedulePoll(delay=1800){
-  clearTimeout(login.timer);
-  if(login.challenge&&!document.hidden)login.timer=setTimeout(checkApproval,delay);
-}
-async function checkApproval(){
-  const challenge=login.challenge;
-  if(!challenge||login.busy||login.polling||document.hidden)return;
-  login.polling=true;
-  try{
-    const result=await auth('poll','POST');
-    if(login.challenge!==challenge)return;
-    if(result.status==='pending'&&result.url===challenge.url)$('#login-note').textContent='Ждём подтверждения в Telegram';
-    else loginResult(result);
-  }catch{
-    if(login.challenge!==challenge)return;
-    if(Date.now()>=challenge.expiresAt*1000){showLogin('Код истёк. Создай новый для входа.');return;}
-    $('#login-note').textContent='Не удалось проверить вход. Пробуем ещё раз…';
-  }finally{
-    login.polling=false;schedulePoll();
-  }
-}
-async function startLogin(){
-  if(login.busy||login.polling)return;
-  login.busy=true;clearTimeout(login.timer);
-  const button=$('#login button[data-action="sign-in"]');if(button)button.disabled=true;
-  try{loginResult(await auth('start','POST'));}
-  catch(error){showLogin(error.message);}
-  finally{login.busy=false;if(button)button.disabled=false;}
+async function signIn(form,{password}){
+  try{loginResult(await api('auth/password','POST',{password}))}
+  finally{form.elements.password.value=''}
 }
 async function signOut(){
   await auth('logout','POST');
@@ -509,7 +470,7 @@ async function importPaid(form,data){
   form.querySelector('.result').textContent=Object.entries(fields).filter(([key])=>Array.isArray(result[key])&&result[key].length).map(([key,name])=>name+' · '+result[key].map(item=>'@'+String(item).replace(/^@/,'')).join(', ')).join('\n')||'Совпадений нет.';
   await load('users',true);
 }
-const saves={reply:sendReply,event:saveEvent,stage:saveStage,paid:importPaid,links:saveLinks};
+const saves={login:signIn,reply:sendReply,event:saveEvent,stage:saveStage,paid:importPaid,links:saveLinks};
 async function navigate(page){
   if(!menu.some(([key])=>key===page))return;
   app.page=page;render();scrollTo(0,0);
@@ -520,7 +481,6 @@ const actions={
   nav:navigate,
   registrations,
   'mark-attendance':markAttendance,
-  'sign-in':startLogin,
   'sign-out':signOut,
   reload:async()=>{await load(app.page==='events'?'events':'users',true);if(app.page==='dialogs'&&selected())await chooseUser(app.user);},
   'edit-event':editEvent,
@@ -569,7 +529,7 @@ function resumeLogin(){
   if(login.authenticated)auth('status').then(result=>{
     if(login.authenticated&&result.status!=='authenticated')showLogin('Сессия завершена. Войди ещё раз.');
   }).catch(()=>{});
-  else schedulePoll(0);
+
 }
 if(loginChannel)loginChannel.onmessage=event=>{if(event.data==='logout')showLogin('Сессия завершена. Войди ещё раз.');};
 document.addEventListener('visibilitychange',resumeLogin);

@@ -331,7 +331,7 @@ export async function adminPage(request,env,html) {
     }
     if(!url.pathname.startsWith(API))fail(404,'Не найдено.');
     if(url.pathname.startsWith(API+'auth/'))return await browserAdminAuthRoute(request,env,url.pathname.slice((API+'auth/').length));
-    if(!await browserAdminAuthenticated(request,env))fail(401,'Войди через Telegram, чтобы открыть админку.');
+    if(!await browserAdminAuthenticated(request,env))fail(401,'Войди в админку.');
     if(!['GET','HEAD'].includes(request.method)&&!browserAdminWriteAllowed(request))fail(403,'Запрос из другого источника отклонён.');
     if(url.pathname===API+'links')return await linksAPI(request,env);
     const db=env.YADRO_REVIEW_DB;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac,pbkdf2Sync,timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -16,6 +16,9 @@ const MEDIA_FILE = 'fixture_file_123456';
 const MEDIA_REF = 'fixture-media-ref';
 const SENTINEL = 'PRIVATE_CRM_CONTACT_FIXTURE';
 const PATH = '/yadro-admin';
+crypto.subtle.timingSafeEqual ??= timingSafeEqual;
+const password=crypto.randomUUID();
+const pwdSchema=await readFile(new URL('./migrations/0012_admin_password.sql',import.meta.url),'utf8');
 const schema = await readFile(new URL('./migrations/0002_crm.sql', import.meta.url), 'utf8');
 const channelSchema = await readFile(new URL('./migrations/0009_channel.sql', import.meta.url), 'utf8');
 const loginSchema = await readFile(new URL('./migrations/0004_admin_login.sql', import.meta.url), 'utf8');
@@ -24,6 +27,9 @@ const html = await readFile(new URL('./admin-v2.html', import.meta.url), 'utf8')
 function sqliteD1() {
   const local = new DatabaseSync(':memory:');
   local.exec(schema);
+  local.exec(pwdSchema);
+  const salt=crypto.randomUUID();
+  local.prepare('INSERT INTO crm_admin_password VALUES(1,?,?)').run(salt,pbkdf2Sync(password,salt,100000,32,'sha256').toString('hex'));
   local.exec(channelSchema);
   local.exec(loginSchema);
   return {
@@ -144,7 +150,7 @@ test('admin HTML is either a private no-store gate or an empty shell, and protec
   assert.equal(calls.length,0);
 });
 
-const CHALLENGE_COOKIE = '__Host-cmo-admin-browser';
+
 const SESSION_COOKIE = '__Host-cmo-admin-session';
 const authPath = route => PATH+'/api/auth/'+route;
 const browserRequest = (env,browser,path,options={}) => admin(path,env,{
@@ -154,65 +160,20 @@ const browserRequest = (env,browser,path,options={}) => admin(path,env,{
 const browserAuth = (env,browser,route,options={}) => browserRequest(env,browser,authPath(route),{
   method:route==='status'?'GET':'POST',...options,
 });
-const startUpdate = (id,who=ADMIN,chat={type:'private',id:who}) => ({message:{from:{id:who},chat,text:'/start adminlogin_'+id}});
-const replyUpdate = (id,choice='yes',who=ADMIN,chat={type:'private',id:who}) =>
-  ({callback_query:{id:'fixture-callback',data:'adminlogin_'+choice+'_'+id,from:{id:who},message:{chat,message_id:1}}});
-async function startBrowser(env,agent) {
-  const response = await browserAuth(env,agent,'start');
-  assert.equal(response.status,201);
-  const challenge = await response.json();
-  assert.match(challenge.code,/^[A-F0-9]{4} [A-F0-9]{4}$/);
-  assert.match(challenge.url,/^https:\/\/t\.me\/cmo_razbory_bot\?start=adminlogin_[A-Za-z0-9_-]{32}$/);
-  const cookie = response.headers.getSetCookie().find(s => s.startsWith(CHALLENGE_COOKIE+'='));
-  assert.match(cookie,/Max-Age=300/);
-  assert.match(cookie,/HttpOnly; Secure; SameSite=Strict/);
-  agent.absorb(response);
-  return {...challenge,id:challenge.url.match(/adminlogin_(.{32})$/)[1]};
-}
-
-test('two tabs consume one challenge, while another browser cannot use an approved link', async t => {
+test('password session survives page reload, protects API access and is revoked on logout', async t=>{
   const { db,env } = fixture();
   const calls = fakeTelegram(t);
   const tab1 = browser(), foreign = browser();
-  const active = await startBrowser(env,tab1);
-  const foreignRequest = await startBrowser(env,foreign);
-  assert.notEqual(foreignRequest.id,active.id);
-  const status = await browserAuth(env,tab1,'status');
-  assert.equal((await status.json()).code,active.code);
-  await browserAdminUpdate(startUpdate(active.id,OTHER),env);
-  await browserAdminUpdate(replyUpdate(active.id,'yes',OTHER),env);
-  await browserAdminUpdate(replyUpdate(active.id,'yes',ADMIN,{type:'supergroup',id:ADMIN}),env);
+  assert.equal((await browserAuth(env,tab1,'start')).status,404);
+  assert.equal((await browserAuth(env,tab1,'poll')).status,404);
+  assert.equal((await browserAuth(env,tab1,'password',{body:{password},headers:{Origin:'https://foreign.test'}})).status,403);
+  const login=await browserAuth(env,tab1,'password',{body:{password}});
+  assert.equal(login.status,200);
+  assert.match(login.headers.get('set-cookie'),/Max-Age=2592000; HttpOnly; Secure; SameSite=Strict/);
   assert.equal(calls.length,0);
-  assert.equal((await (await browserAuth(env,tab1,'poll')).json()).status,'pending');
-
-  assert.equal(await browserAdminUpdate(startUpdate(active.id),env),true);
-  assert.match(calls[0].data.text,new RegExp(active.code));
-  assert.equal(calls[0].data.chat_id,ADMIN);
-  assert.equal(await browserAdminUpdate(replyUpdate(active.id),env),true);
-
-  const unrelatedCookie = foreign.get(CHALLENGE_COOKIE);
-  const forgedProof = await browserAuth(env,foreign,'poll',{
-    headers:{Cookie:CHALLENGE_COOKIE+'='+active.id+'.'+unrelatedCookie.split('.')[1]},
-  });
-  assert.equal((await forgedProof.json()).status,'expired');
-  assert.equal(forgedProof.headers.getSetCookie().length,0);
-  assert.equal((await (await browserAuth(env,foreign,'poll')).json()).status,'pending');
-  assert.equal((await browserRequest(env,foreign,media)).status,401);
-
-  // Two tabs share this cookie jar. Parallel requests take the same snapshot
-  // before either response updates the browser cookie state.
-  const [first,second] = await Promise.all([browserAuth(env,tab1,'poll'),browserAuth(env,tab1,'poll')]);
-  const answers = await Promise.all([first.json(),second.json()]);
-  assert.deepEqual(answers.map(x=>x.status).sort(),['authenticated','expired']);
-  const initialProof = tab1.header();
-  for (const response of [first,second]) tab1.absorb(response);
-  const sessionHeader = (first.headers.getSetCookie().concat(second.headers.getSetCookie())).find(x=>x.startsWith(SESSION_COOKIE+'='));
-  assert.match(sessionHeader,/Max-Age=28800; HttpOnly; Secure; SameSite=Strict/);
-  const replay = await browserAuth(env,foreign,'poll',{headers:{Cookie:initialProof}});
-  assert.equal((await replay.json()).status,'expired');
-  assert.equal(replay.headers.getSetCookie().length,0);
-  const persisted = db.local.prepare('SELECT browser_hash,session_hash FROM crm_admin_login WHERE id=?').get(active.id);
-  assert.match(persisted.browser_hash,/^[0-9a-f]{64}$/);
+  tab1.absorb(login);
+  assert.equal((await browserRequest(env,foreign,PATH+'/api/users')).status,401);
+  const persisted = db.local.prepare('SELECT session_hash FROM crm_admin_login').get();
   assert.match(persisted.session_hash,/^[0-9a-f]{64}$/);
   assert.notEqual(persisted.session_hash,tab1.get(SESSION_COOKIE));
 
@@ -258,31 +219,17 @@ test('two tabs consume one challenge, while another browser cannot use an approv
   assert.equal((await browserRequest(env,foreign,media,{headers:{Cookie:stolenSession}})).status,401);
 });
 
-test('rejects expired, denied and replaced challenges, and revokes an expired session', async t => {
-  const { db, env } = fixture();
-  const calls = fakeTelegram(t);
-  const client = browser();
-  const expired = await startBrowser(env,client);
-  db.local.prepare('UPDATE crm_admin_login SET expires_at=? WHERE id=?').run(Math.floor(Date.now()/1000)-1,expired.id);
-  await browserAdminUpdate(replyUpdate(expired.id),env);
-  assert.match(calls.at(-1).data.text,/истёк/);
-  assert.equal((await (await browserAuth(env,client,'poll')).json()).status,'expired');
-
-  const denied = await startBrowser(env,client);
-  await browserAdminUpdate(replyUpdate(denied.id,'no'),env);
-  await browserAdminUpdate(replyUpdate(denied.id,'yes'),env);
-  assert.equal((await (await browserAuth(env,client,'poll')).json()).status,'denied');
-
-  const old = await startBrowser(env,client);
-  const current = await startBrowser(env,client);
-  await browserAdminUpdate(replyUpdate(old.id),env);
-  assert.equal(db.local.prepare('SELECT count(*) n FROM crm_admin_login WHERE id=?').get(old.id).n,0);
-  assert.equal((await (await browserAuth(env,client,'poll')).json()).status,'pending');
-  await browserAdminUpdate(replyUpdate(current.id),env);
-  const approved = await browserAuth(env,client,'poll');
-  client.absorb(approved);
-
-  db.local.prepare('UPDATE crm_admin_login SET session_expires_at=? WHERE id=?').run(Math.floor(Date.now()/1000)-1,current.id);
-  assert.equal((await (await browserAuth(env,client,'status')).json()).status,'idle');
-  assert.equal((await browserRequest(env,client,PATH+'/api/users')).status,401);
+test('password attempts are limited, sessions expire, and password rotation invalidates old cookies',async()=>{
+ const {db,env}=fixture(),client=browser();
+ for(let n=0;n<5;n++)assert.equal((await browserAuth(env,client,'password',{body:{password:'incorrect'}})).status,401);
+ assert.equal((await browserAuth(env,client,'password',{body:{password}})).status,429);
+ db.local.exec('UPDATE crm_login_limits SET expires=0');
+ client.absorb(await browserAuth(env,client,'password',{body:{password}}));
+ assert.equal((await (await browserAuth(env,client,'status')).json()).status,'authenticated');
+ db.local.exec('UPDATE crm_admin_login SET session_expires_at=0');
+ assert.equal((await browserRequest(env,client,PATH+'/api/users')).status,401);
+ client.absorb(await browserAuth(env,client,'password',{body:{password}}));
+ db.local.exec("UPDATE crm_admin_password SET salt='changed'");
+ assert.equal((await browserRequest(env,client,PATH+'/api/users')).status,401);
+ assert.equal(browserAdminUpdate({message:{text:'/start adminlogin_obsolete'}}),true);
 });
