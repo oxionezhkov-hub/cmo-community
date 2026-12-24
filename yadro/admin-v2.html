@@ -146,6 +146,29 @@ function userRows(){
   const body=users.map(user=>'<tr><td>'+person(user)+'</td><td data-caption="Этап">'+esc(steps[stage(user)][1])+'</td><td>'+blocked(user)+'</td><td data-caption="Канал">'+label(subscription(user),user.subscribed===1?'good':user.subscribed===0?'bad':'')+'</td><td data-caption="Активность (МСК)"><time>'+esc(when(user.last_active))+'</time></td><td class="table-actions">'+action('Путь','journey',{type:'small',value:userKey(user)})+' '+action('Открыть','user-detail',{type:'small',value:userKey(user)})+'</td></tr>').join('');
   return table(['Пользователь','Этап','Доставка в боте','Канал','Активность (МСК)',''],body||tableEmpty(6,app.query?'По этому запросу никого нет.':'Пользователей пока нет.'),count(users.length)+' из '+count(app.users.length),true);
 }
+function subscribersCSV(users){
+  const rows=[['Telegram ID','Имя','Username','Подписка проверена (UTC)']];
+  for(const user of users){
+    if(joined(user.subscribed))rows.push([user.id,user.name,user.username,user.checked_at]);
+  }
+  const cell=value=>{
+    const text=String(value??'').replace(/[\r\n\t]+/g,' ');
+    const safe=/^\s*[=+@-]/.test(text)?"'"+text:text;
+    return '"'+safe.replace(/"/g,'""')+'"';
+  };
+  return '\uFEFF'+rows.map(row=>row.map(cell).join(';')).join('\r\n')+'\r\n';
+}
+async function exportSubscribers(){
+  const {users}=await api('users');
+  const total=users.filter(u=>joined(u.subscribed)).length;
+  if(!total)return toast('Подтверждённых подписчиков пока нет.');
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([subscribersCSV(users)],{type:'text/csv;charset=utf-8'}));
+  link.download='cmocommunity-'+new Date().toISOString().slice(0,10)+'.csv';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  toast('Подтверждённых подписчиков в файле · '+count(total));
+}
 function conversion(){
   const users=app.users,total=users.length;
   if(!total)return '<div class="panel">'+blank('Пользователей пока нет.')+'</div>';
@@ -168,7 +191,7 @@ function conversion(){
   return '<div class="stage-summary">'+summary+'</div>'+table(['Этап','Сейчас на этапе','С отметкой','От всех','От предыдущего этапа','Без предыдущего этапа'],rows);
 }
 function usersView(){
-  const title=head('Пользователи',action('Обновить','reload',{glyph:'refresh'})+action('Импорт оплат','paid',{glyph:'upload',type:'primary'}));
+  const title=head('Пользователи',action('Обновить','reload',{glyph:'refresh'})+action('Подписчики ↓ CSV','export-subscribers')+action('Импорт оплат','paid',{glyph:'upload',type:'primary'}));
   const notice=statusPanel('users');if(notice)return title+notice;
   const tabs='<div class="segmented" aria-label="Вид">'+[['list','Список'],['conversion','Конверсия']].map(([key,title])=>'<button type="button" class="tab" data-action="user-tab" data-value="'+key+'" aria-pressed="'+(app.userTab===key)+'">'+title+'</button>').join('')+'</div>';
   if(app.userTab==='conversion')return title+tabs+conversion();
@@ -565,6 +588,7 @@ const actions={
   older:()=>fetchHistory(app.user,true),
   close:()=>$('#modal').close(),
   paid,
+  'export-subscribers':exportSubscribers,
   copy:ref=>clipboard(ref),
   'copy-public-start':copyPublicStart,
   media:(ref,button)=>media(button,ref),
