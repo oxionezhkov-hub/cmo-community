@@ -124,3 +124,22 @@ test('historical attendance requires a past explicitly free guest visit of Яд�
   assert.equal(await hasHistoricalVisit(env([{...record,scope:'cmo-yadro',freeGuest:true,date:'2027-01-01'}]),'11',AFTER),false);
   assert.equal(await hasHistoricalVisit(env([{...record,scope:'cmo-yadro',kind:'guest'}]),'11',AFTER),true);
 });
+
+test('admin event lists include unique opens, preserve booking state and never enroll visitors',async()=>{
+  const {env,local,register,event}=fixture();
+  event(EVENT,DATE,60,{title:'Встреча'});
+  event('other',DATE,60,{title:'Встреча'});
+  const add=local.prepare('INSERT INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,?,?,?,?)');
+  add.run('11','system','FLOW-123','Запустил · Регистрация на встречу Ядра · '+EVENT,BEFORE);
+  add.run('11','system','PUBLIC-3-123','Открыл встречу · Старое название',BEFORE);
+  add.run('22','system','PUBLIC-3-124:'+EVENT,'Открыл встречу · Встреча',BEFORE);
+  add.run('22','system','PUBLIC-3-125:'+EVENT,'Открыл встречу · Встреча',DATE);
+  add.run('33','system','PUBLIC-3-126','Открыл встречу · Встреча',DATE);
+  const rows=await listPublicRegistrants(env,EVENT);
+  assert.deepEqual(rows.map(r=>[r.user_id,r.status,r.opened_at]),[['22','opened',DATE],['11','opened',BEFORE]]);
+  assert.deepEqual(await listPublicRegistrants(env,'other'),[]);
+  assert.equal(local.prepare('SELECT count(*) n FROM yadro_public_bookings').get().n,0);
+  register('22','cancelled');
+  register('11');
+  assert.deepEqual((await listPublicRegistrants(env,EVENT)).map(r=>r.status),['registered','cancelled']);
+});

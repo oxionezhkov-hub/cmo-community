@@ -16,13 +16,43 @@ export async function hasHistoricalVisit(env, userId, now = Date.now()) {
   );
 }
 
+// An open is a CRM touchpoint only. Never insert it into the booking/reminder tables.
+const activitySQL=`
+  WITH opens AS (
+    SELECT d.id AS user_id,d.ts,
+      CASE WHEN instr(d.ref,':')>0 THEN substr(d.ref,instr(d.ref,':')+1)
+        WHEN instr(f.body,'Запустил · Регистрация на встречу Ядра · ')=1
+          THEN substr(f.body,length('Запустил · Регистрация на встречу Ядра · ')+1)
+        ELSE (SELECT min(e.id) FROM crm_events e
+          WHERE d.body='Открыл встречу · '||json_extract(e.payload,'$.title') HAVING count(*)=1)
+      END AS event_id
+    FROM crm_dialog d LEFT JOIN crm_dialog f
+      ON f.id=d.id AND f.direction='system' AND f.ref='FLOW-'||substr(d.ref,10)
+    WHERE d.direction='system' AND substr(d.ref,1,9)='PUBLIC-3-'
+  ), activity AS (
+    SELECT user_id,event_id,status,kind,registered_at,NULL AS opened_at FROM yadro_public_bookings
+    UNION ALL
+    SELECT o.user_id,o.event_id,'opened',NULL,NULL,max(o.ts)
+    FROM opens o WHERE o.event_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM yadro_public_bookings b WHERE b.user_id=o.user_id AND b.event_id=o.event_id
+    ) GROUP BY o.user_id,o.event_id
+  )`;
+
+export async function listUserEvents(db,id){
+  const {results}=await db.prepare(activitySQL+`
+    SELECT a.status,a.kind,a.registered_at,a.opened_at,coalesce(json_extract(e.payload,'$.title'),a.event_id) title
+    FROM activity a LEFT JOIN crm_events e ON e.id=a.event_id
+    WHERE a.user_id=? ORDER BY coalesce(a.registered_at,a.opened_at) DESC`).bind(id).all();
+  return results;
+}
+
 export async function listPublicRegistrants(env, eventId) {
   if (!EVENT.test(eventId || '')) return [];
-  const { results } = await env.YADRO_REVIEW_DB.prepare(`
+  const { results } = await env.YADRO_REVIEW_DB.prepare(activitySQL+`
     SELECT b.user_id, coalesce(p.name,'') AS name, coalesce(p.username,'') AS username,
-      b.status, b.kind, b.registered_at
-    FROM yadro_public_bookings b LEFT JOIN crm_people p ON p.id=b.user_id
-    WHERE b.event_id=? ORDER BY b.registered_at DESC, b.user_id`)
+      b.status, b.kind, b.registered_at, b.opened_at
+    FROM activity b LEFT JOIN crm_people p ON p.id=b.user_id
+    WHERE b.event_id=? ORDER BY b.registered_at DESC, b.opened_at DESC, b.user_id`)
     .bind(eventId).all();
   return results;
 }

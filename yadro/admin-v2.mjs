@@ -1,4 +1,4 @@
-import {listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
+import {listUserEvents, listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
 import { browserAdminAuthenticated, browserAdminAuthRoute, browserAdminWriteAllowed } from './admin-login.mjs';
 
 // Server-only adapter for the CRM tab. The public HTML shell contains no account data.
@@ -250,8 +250,7 @@ async function dialogsAPI(request,db,url) {
       ${before} ORDER BY ts DESC,seq DESC LIMIT 51`).bind(...params).all();
     const response={rows:results.slice(0,50),more:results.length>50};
     if(!cursor){
-      response.bookings=(await db.prepare(`SELECT b.status,b.kind,b.registered_at,COALESCE(json_extract(e.payload,'$.title'),b.event_id) title
-        FROM yadro_public_bookings b LEFT JOIN crm_events e ON e.id=b.event_id WHERE b.user_id=? ORDER BY b.registered_at DESC`).bind(id).all()).results;
+      response.bookings=await listUserEvents(db,id);
       response.first=(await db.prepare("SELECT MIN(ts) ts FROM crm_dialog WHERE id=? AND direction='user'").bind(id).first())?.ts;
     }
     return json(response);
