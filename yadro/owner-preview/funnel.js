@@ -145,7 +145,7 @@ export function screens(f,events,links,apple){
   switch(f.step){
     case 'pick_fresh':{const choices=starts(events);return [card('Новый гость',choices.length?'Выбери предстоящую встречу, на которую хочет записаться гость.':'В афише пока нет предстоящих встреч.',choices.map(item=>button(dateText(item)+' · '+item.title,'open:'+item.id)))];}
     case 'event':case 'announce':{
-      const body=[escape(e?.description||''),escape(speaker),date,'Сможешь прийти на мероприятие?'].filter(Boolean).join('\n\n');
+      const body=[escape(e?.description||''),escape(speaker),'🗓 '+date,'<b>Сможешь прийти?</b>'].filter(Boolean).join('\n\n');
       return [card(e?.title||'Встреча Ядра',body,f.step==='announce'?[button('Да, записаться','check'),button('Нет, пропущу','decline')]:[button('Да, смогу','check')],{image:eventPicture(e)})];
     }
     case 'gate':return [card('Не вижу тебя в комьюнити CMO Ядро','Встреча проходит для участников CMO Ядра.\n\n'+community+'\n\nМогу пригласить тебя гостем на ближайшее мероприятие. Попробуешь формат и потом решишь, вступать ли в Ядро.\n\nСогласен?',[button('Прийти на встречу гостем','guest'),button('Сразу вступить в CMO Ядро','join')],{image:coreImage})];

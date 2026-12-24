@@ -26,3 +26,12 @@ test('community card links directly to the landing page before checkout',()=>{
   assert.equal(card.buttons[2].url,links.contact);
   assert.equal(card.buttons[3].label,'Личный кабинет');
 });
+
+test('invitations keep line breaks, calendar and a separate bold question',()=>{
+  const event={...events[0],description:'Первая строка\n\n• Один\n• Два',bio:'Спикер & команда'};
+  for(const step of ['event','announce']){
+    const [card]=screens({step,eventId:event.id},[event],links);
+    assert.ok(card.text.startsWith(event.description+'\n\nСпикер &amp; команда\n\n🗓 '));
+    assert.ok(card.text.endsWith('МСК\n\n<b>Сможешь прийти?</b>'));
+  }
+});
