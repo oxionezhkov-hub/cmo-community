@@ -1,3 +1,4 @@
+import {eventPlan} from './form-followups.mjs';
 import {readYadroLinks} from './admin-v2.mjs';
 import {previousProfile} from './legacy-profile.js';
 import {hasHistoricalVisit} from './public-events.mjs';
@@ -126,6 +127,7 @@ async function save(env,id,s,before) {
     SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM yadro_public_state WHERE user_id=? AND json_extract(body,'$.tx')=?)
     ON CONFLICT(user_id,event_id) DO UPDATE SET status=excluded.status,kind=excluded.kind,registered_at=excluded.registered_at`,
     id,eid,f.bookings[eid],f.bookingTypes[eid],f.registeredAt[eid],id,s.tx));
+  q.push(eventPlan(env,id,s));
   const result=await db.batch(q);
   if(!result[0].meta.changes)return false;
   s.revision++;return true;
@@ -170,6 +172,7 @@ async function deliverView(env,id,s,events,editId,phase,beforeSend) {
 }
 function allowedAction(s,action) {
   if(s.flow.step==='choosing')return action.startsWith('yadro_pick_')&&s.snapshot?.some(e=>'yadro_pick_'+e.id===action);
+  if(action==='resume_form')return inputs.includes(s.flow.step);
   return allowed[s.flow.step]?.includes(action);
 }
 function verify(f,e) {
@@ -264,7 +267,7 @@ export async function publicUpdate(u,env) {
     if(action==='cancel'){
       if(!event||(!isPublicEvent(event)&&f.bookings[scoped]==='registered'))f.step='past';
       else change(f,action,scoped,events);
-    }else if(['check','guest','text','confirm_profile','restart_form'].includes(action)){
+    }else if(['check','guest','text','confirm_profile','restart_form','resume_form'].includes(action)){
       if(!isPublicEvent(event))f.step='unavailable';
       else{
         let transient;

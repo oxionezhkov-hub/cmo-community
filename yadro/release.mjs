@@ -12,7 +12,7 @@ const dir=join(root,'.wrangler','yadro-release');
 const account='db4d58ea02f7b78479cf98f3a55f0dd4';
 const workersAPI='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
 const endpoint=workersAPI+'scripts/cmo-razbory';
-const owned={'channel.mjs':'channel.mjs','edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
+const owned={'form-followups.mjs':'form-followups.mjs','channel.mjs':'channel.mjs','edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 
 export async function multipart(bytes){
@@ -106,6 +106,22 @@ export function attachHooks(files){
     files.set('worker.js',Buffer.from(main));
   }
   once(main,watch);once(main,scan);
+  const formImport='import {formAction,followups,clubQuestion,clubCount,progress as formProgress,stop as stopFollowup} from "./form-followups.mjs";';
+  const formHook='if(verified&&await formAction(update,env,MOD_CLUBS,askStep))return new Response("OK");';
+  const formTimer='ctx.waitUntil(followups(env,MOD_CLUBS));';
+  if(!main.includes(formImport)){
+    const store='await env.KV.put(stateKey(userId), JSON.stringify(state), { expirationTtl: 7 * 24 * 3600 });';
+    const finish='await finishAnketa(env, userId, state, from);';
+    const question='${num} \\u0438\\u0437 ${shown.length}</b>';
+    const label=main.includes(question)?question:'${num} из ${shown.length}</b>';
+    for(const marker of [store,finish,label])once(main,marker);
+    main=formImport+'\n'+main.replace(watch,watch+'\n    '+formHook).replace(scan,scan+formTimer)
+      .replace(store,'state.followToken=crypto.randomUUID(); '+store+' await clubQuestion(env,userId,state,qs,from).catch(()=>console.error("Club followup unavailable"));')
+      .replace(finish,'await stopFollowup(env,userId,"club").run().catch(()=>{}); '+finish)
+      .replace(label,label+'\n${formProgress(clubCount(state,qs,from),qs.length)}');
+    files.set('worker.js',Buffer.from(main));
+  }
+  once(main,formHook);once(main,formTimer);
   const login='if(verified&&await browserAdminUpdate(update,env))return new Response("OK");';
   const imported='import {browserAdminUpdate} from "./admin-login.mjs";';
   if(main.includes(login)){
@@ -175,14 +191,14 @@ export async function prepare(snapshotFile,output){
   once(admin,renderer);
   const pictures=JSON.parse(await readFile(join(source,'owner-preview','pictures.json'),'utf8'));
   files.set('admin-v2.html',Buffer.from(admin.replace(renderer,()=> 'const crmCovers='+JSON.stringify(pictures)+';\n'+renderer+'if(value?.startsWith("/official-media/")&&crmCovers[value.split("/").pop()])value="data:image/jpeg;base64,"+crmCovers[value.split("/").pop()];')));
-  const board=await build({entryPoints:[join(source,'board.mjs')],bundle:true,format:'esm',platform:'browser',write:false,loader:{'.html':'text'},external:['./admin-v2.mjs']});
+  const board=await build({entryPoints:[join(source,'board.mjs')],bundle:true,format:'esm',platform:'browser',write:false,loader:{'.html':'text'},external:['./admin-v2.mjs','./form-followups.mjs']});
   files.set('event-board.mjs',Buffer.from(board.outputFiles[0].contents));
   const edtech=await build({entryPoints:[join(source,'edtech-event.mjs')],bundle:true,format:'esm',platform:'browser',write:false,target:'es2020',loader:{'.jpg':'binary'},external:['./crm-history.mjs']});
   files.set('edtech-event.mjs',Buffer.from(edtech.outputFiles[0].contents));
   const reminders=await build({entryPoints:[join(source,'public-reminders.mjs')],bundle:true,format:'esm',platform:'browser',write:false});
   files.set('public-reminders.mjs',Buffer.from(reminders.outputFiles[0].contents));
   const owner=await build({absWorkingDir:join(source,'owner-preview'),entryPoints:['test.js'],bundle:true,format:'esm',platform:'browser',write:false,
-    plugins:[{name:'shared-crm-history',setup(builder){builder.onResolve({filter:/^\.\.\/crm-history\.mjs$/},()=>({path:'./crm-history.mjs',external:true}));}}]});
+    plugins:[{name:'shared-crm-history',setup(builder){builder.onResolve({filter:/^\.\.?\/form-followups\.mjs$/},()=>({path:'./form-followups.mjs',external:true}));builder.onResolve({filter:/^\.\.\/crm-history\.mjs$/},()=>({path:'./crm-history.mjs',external:true}));}}]});
   files.set('yadro-owner.mjs',Buffer.from(owner.outputFiles[0].contents));
   if(version&&await currentVersion()!==version)throw Error('Production changed while assembling. Repeat the build against the current version.');
   const target=resolve(output||dir);
