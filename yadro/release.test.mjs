@@ -18,7 +18,7 @@ const driver=[
   'const markup = { inline_keyboard: [[{ text: "Заполнить анкету", url: startLink(clubKey) }]] };'
 ].join('\n');
 function fixture(){
-  return new Map([['worker.js',Buffer.from(driver)],['ai-sprint-integration.js',Buffer.from('AiSprintState crmFetch')],['owner-screen.html',Buffer.from('<p>existing screen</p>')],['unrelated.mjs',Buffer.from('export const sentinel=42;')]]);
+  return new Map([['worker.js',Buffer.from(driver)],['ai-sprint-integration.js',Buffer.from('AiSprintState crmFetch')],['owner-screen.html',Buffer.from('<p>existing screen</p><script>const pictures={"support.webp":"OLD"}</script>')],['unrelated.mjs',Buffer.from('export const sentinel=42;')]]);
 }
 test('checks verified login hook ordering, idempotency, and production integrations',()=>{
   const deployed=fixture();attachHooks(deployed);const patched=deployed.get('worker.js').toString();
@@ -40,7 +40,9 @@ test('assembles owned modules and preserves unrelated multipart bytes',async()=>
     const snapshot=join(folder,'baseline.multipart'),out=join(folder,'bundle');
     await writeFile(snapshot,raw);await prepare(snapshot,out);
     assert.deepEqual(await readFile(join(out,'unrelated.mjs')),fixture().get('unrelated.mjs'));
-    assert.deepEqual(await readFile(join(out,'owner-screen.html')),fixture().get('owner-screen.html'));
+    const cover=JSON.parse(await readFile(new URL('./owner-preview/pictures.json',import.meta.url),'utf8'))['support.webp'];
+    assert.ok((await readFile(join(out,'owner-screen.html'),'utf8'))===
+      '<p>existing screen</p><script>const pictures={"support.webp":"'+cover+'"}</script>');
     const admin=await readFile(join(out,'admin-v2.html'),'utf8'),owner=await readFile(join(out,'yadro-owner.mjs'),'utf8');
     assert.match(admin,/const crmCovers=/);assert.match(admin,/BroadcastChannel/);
     assert.match(owner,/from "\.\/crm-history\.mjs"/);assert.match(owner,/crmFetch\(e,/);
