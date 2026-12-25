@@ -1,7 +1,7 @@
 import {eventPlan} from './form-followups.mjs';
 import {readYadroLinks} from './admin-v2.mjs';
 import {previousProfile} from './legacy-profile.js';
-import {hasHistoricalVisit} from './public-events.mjs';
+import {recordingDue,hasHistoricalVisit} from './public-events.mjs';
 import {isPublicEvent, publicCatalogScreen, snapshotPublicEvents} from './public-catalog.js';
 import {beginForm, discardRestart, change, escape, normalizeFlow, openEvent, screens} from './owner-preview/funnel.js';
 import {calendarURL, crmStage, origin, postCard, tg, transcribe} from './owner-preview/transport.js';
@@ -35,7 +35,7 @@ function cleanEvent(event) {
 }
 async function catalog(env) {
   // Avoid copying every cover (which may be an uploaded image) into Worker memory.
-  const {results}=await env.YADRO_REVIEW_DB.prepare("SELECT json_remove(payload,'$.image') AS item FROM crm_events WHERE json_valid(payload)").all();
+  const {results}=await env.YADRO_REVIEW_DB.prepare("SELECT json_remove(payload,'$.image','$.recordingUrl') AS item FROM crm_events WHERE json_valid(payload)").all();
   return results.map(r=>cleanEvent(JSON.parse(r.item))).filter(e=>isPublicEvent(e,0));
 }
 async function cover(env,event) {
@@ -73,15 +73,18 @@ async function importedAnswers(db,id,from) {
   const bound=await stmt(db,'UPDATE OR IGNORE event_form_import SET telegram_id=? WHERE username=? AND telegram_id IS NULL RETURNING answers',id,username).first();
   return bound ? JSON.parse(bound.answers) : {};
 }
+async function coreMember(env,user,person){
+  if(user){
+    const stopped=await env.KV.get('users:stopped','json')||[];
+    return user.approved===true && !user.stoppedAt && !stopped.some(email=>String(email).toLowerCase()===String(user.email||'').toLowerCase());
+  }else return Boolean(person?.core_joined && person.stage===6);
+}
 async function access(env,id,f,from) {
   const [person,user,legacy]=await Promise.all([
     stmt(env.YADRO_REVIEW_DB,'SELECT stage,core_joined,answers FROM crm_people WHERE id=?',id).first(),
     env.KV.get('user:'+id,'json'), hasHistoricalVisit(env,id),
   ]);
-  if(user){
-    const stopped=await env.KV.get('users:stopped','json')||[];
-    f.member=user.approved===true && !user.stoppedAt && !stopped.some(email=>String(email).toLowerCase()===String(user.email||'').toLowerCase());
-  }else f.member=Boolean(person?.core_joined && person.stage===6);
+  f.member=await coreMember(env,user,person);
   f.guestUsed ||= legacy;
   if(f.member || f.previousProfile)return;
   let saved={}; try{saved=JSON.parse(person?.answers||'{}');}catch{}
@@ -219,6 +222,12 @@ export async function publicUpdate(u,env) {
   const m=u.message,c=u.callback_query,from=m?.from||c?.from,chat=m?.chat||c?.message?.chat;
   const id=String(from?.id||'');
   if(!USER_ID.test(id)||chat?.type!=='private'||String(chat.id)!==id||from.is_bot||!env.YADRO_REVIEW_DB)return false;
+  const recording=/^yp:(recording|recordpay):([a-zA-Z0-9_-]{1,36})$/.exec(c?.data||'');
+  if(recording){
+    await ack(env,c);
+    await recordingClick(env,id,from,recording[2],recording[1]==='recordpay',u.update_id);
+    return true;
+  }
   const text=m?.text?.trim()||'';
   const entry=/^\/start(?:@cmo_razbory_bot)?\s+yadro_(events|event_([a-zA-Z0-9_-]{1,36}))$/i.exec(text);
   if(!entry && (text.startsWith('/') || (c&&!c.data?.startsWith('yp:')))){
@@ -311,7 +320,15 @@ export async function publicUpdate(u,env) {
 }
 export async function publicDeliver(env,phase,eventId,userId,registeredAt) {
   const id=String(userId);
-  if(!['morning','five','after'].includes(phase)||!USER_ID.test(id)||!EVENT_ID.test(eventId))return false;
+  if(!USER_ID.test(id)||!EVENT_ID.test(eventId))return false;
+  if(phase==='recording'){
+    const e=await recordingEvent(env,eventId);
+    if(!e)return false;
+    await postCard(env,id,{title:'Хотите получить запись?',text:escape(e.recordingSummary),image:e.image},
+      [[{text:'Получить запись',callback_data:'yp:recording:'+eventId}]]);
+    return true;
+  }
+  if(!['morning','five'].includes(phase))return false;
   const events=await catalog(env);
   if(!events.some(e=>e.id===eventId))return false;
   const s=await state(env,id);
@@ -325,4 +342,33 @@ export async function publicDeliver(env,phase,eventId,userId,registeredAt) {
     const event=JSON.parse(row.item);
     return isPublicEvent(event,0) && events.find(e=>e.id===eventId).date===event.date;
   });
+}
+
+async function recordingEvent(env,eventId){
+  const row=await stmt(env.YADRO_REVIEW_DB,'SELECT payload FROM crm_events WHERE id=?',eventId).first();
+  const e=row&&JSON.parse(row.payload);
+  return isPublicEvent(e,0)&&e.id===eventId&&recordingDue(e)<=Date.now()?e:null;
+}
+
+// Recording buttons outlive the current registration. Never replace a live form.
+async function recordingClick(env,id,from,eventId,pay,update){
+  const e=await recordingEvent(env,eventId);
+  if(!e)return speak(env,id,'Сейчас запись недоступна. Попробуй позже.');
+  const person=await stmt(env.YADRO_REVIEW_DB,'SELECT stage,core_joined FROM crm_people WHERE id=?',id).first();
+  if(await coreMember(env,await env.KV.get('user:'+id,'json'),person)){
+    return postCard(env,id,{title:e.title,text:'<a href="'+escape(e.recordingUrl)+'">Смотреть запись</a>'},[]);
+  }
+  const flow={...normalizeFlow(),eventId,step:pay?'checkout':'about'};
+  const [card]=screens(flow,[e],await readYadroLinks(env),'');
+  if(!pay)card.text='Запись «'+escape(e.title)+'» доступна участникам CMO Ядра.\n\n'+card.text;
+  const keyboard=rows({flow,revision:0},card.buttons);
+  for(const [button] of keyboard)if(button.callback_data)button.callback_data='yp:recordpay:'+eventId;
+  await postCard(env,id,card,keyboard);
+  await noteStage(env,id,5,update+':'+eventId,pay?'Открыл оплату Ядра':'Открыл условия доступа к записи');
+  if(pay){
+    const name=[from.first_name,from.last_name,from.username&&'@'+from.username].filter(Boolean).join(' ')||id;
+    if(env.ADMIN_ID)await speak(env,env.ADMIN_ID,'Отправлена ссылка на вступление в CMO Ядро: '+name+' (Telegram ID '+id+').');
+    await stmt(env.YADRO_REVIEW_DB,"INSERT OR IGNORE INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,'system',?,?,?)",
+      id,'STEP-'+update+':link:'+eventId,'Отправлена ссылка на оплату',new Date().toISOString()).run();
+  }
 }

@@ -1,4 +1,4 @@
-import {meetingPaths, listUserEvents, listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
+import {validRecording, meetingPaths, listUserEvents, listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
 import { browserAdminAuthenticated, browserAdminAuthRoute, browserAdminWriteAllowed } from './admin-login.mjs';
 
 // Server-only adapter for the CRM tab. The public HTML shell contains no account data.
@@ -114,6 +114,9 @@ function cleanEvent(raw) {
   event.zoom=cleanString(event.zoom??'',2048,'Zoom');
   if(event.zoom && !https(event.zoom)) fail(422,'Ссылка на встречу должна начинаться с https://.');
   event.image=picture(event.image);
+  if(event.recordingUrl || event.recordingSummary){
+    if(!validRecording(event)||!event.image)fail(422,'Для рассылки нужны обложка, ссылка https://cmo.pro/yadro/meetings/… и три абзаца без ссылок до 850 символов.');
+  }
   if(event.durationMinutes!=null){
     const duration=Number(event.durationMinutes);
     if(!Number.isInteger(duration)||duration<1||duration>1440) fail(422,'Проверь длительность встречи.');
@@ -142,6 +145,11 @@ async function eventsAPI(request, db) {
   }
   if(request.method!=='PUT')fail(405,'Метод не поддерживается.');
   const body=await bodyJSON(request,EVENT_BODY);const event=cleanEvent(body.event||body);
+  delete event.recordingReadyAt;
+  if(validRecording(event)){
+    const old=await db.prepare("SELECT json_extract(payload,'$.recordingReadyAt') ready FROM crm_events WHERE id=?").bind(event.id).first();
+    event.recordingReadyAt=old?.ready||Date.now();
+  }
   await db.prepare('INSERT INTO crm_events(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').bind(event.id,JSON.stringify(event)).run();
   return json({event});
 }

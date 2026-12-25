@@ -170,3 +170,17 @@ export function buildPaths(signals,bookings){
   }
   return [...paths.values()].map(p=>({...p,steps:p.steps.sort((a,b)=>Date.parse(a.ts)-Date.parse(b.ts))}));
 }
+
+// Store the private destination separately from the public Telegram caption.
+export function validRecording(e) {
+  return /^https:\/\/cmo\.pro\/yadro\/meetings\/[\w-]+\/?$/.test(e.recordingUrl) &&
+    typeof e.recordingSummary==='string' && e.recordingSummary.length<=850 &&
+    !/(?:https?:|www\.|cmo\.pro)/i.test(e.recordingSummary) &&
+    e.recordingSummary.trim().split(/\n\s*\n/).length===3;
+}
+
+export function recordingDue(e) {
+  return validRecording(e) && e.image
+    ? Math.max(Date.parse(e.date)+Math.max(90,Number(e.durationMinutes||60))*60000,Number(e.recordingReadyAt||0))
+    : Infinity;
+}
