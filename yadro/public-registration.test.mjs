@@ -236,3 +236,48 @@ test('no stale followups for completed clubs or unpublished events',async t=>{
  assert.equal(daytime(Date.parse('2026-12-21T02:00Z')),Date.parse('2026-12-21T06:00Z'));
  assert.match(reminderText({done:3,total:3,kind:'event'},'Эфир'),/Осталось подтвердить/);
 });
+test('event opener receives a single invitation, check resumes at gate and guest starts form',async t=>{
+ const x=setup(t),id=901;
+ await x.send(id,'/start yadro_event_next');
+ const row=queued(x,id),before=x.all.length;
+ assert.equal(row.kind,'invite');
+ await followups(x.env,{},row.due-1);
+ assert.equal(x.all.length,before);
+ await Promise.all([followups(x.env,{},row.due),followups(x.env,{},row.due)]);
+ assert.equal(x.all.length,before+1);
+ assert.doesNotMatch(x.last(id).text,/zoom|https|NaN/i);
+ assert.match(x.last(id).text,/🗓.*МСК/);
+ await x.click(id,'Да, смогу');
+ assert.equal(x.state(id).flow.step,'gate');
+ const n=x.all.length;
+ await followups(x.env,{},queued(x,id).last_due);
+ assert.equal(x.all.length,n);
+ await x.click(id,'Прийти на встречу гостем');
+ assert.equal(queued(x,id).kind,'event');
+ assert.equal(queued(x,id).sent,0);
+});
+test('unanswered gate leads directly to questions without granting a booking',async t=>{
+ const x=setup(t),id=902;
+ await x.send(id,'/start yadro_event_next');
+ await x.click(id,'Да, смогу');
+ await followups(x.env,{},queued(x,id).due);
+ assert.match(x.last(id).text,/Продолжим регистрацию/);
+ await x.click(id,'Прийти на встречу гостем');
+ assert.equal(x.state(id).flow.step,'project');
+ assert.equal(x.booking(id,'next'),undefined);
+ await x.click(id,'Отменить регистрацию');
+ assert.equal(queued(x,id),undefined);
+});
+test('early reminders skip an existing booking, cancelled event and expired start',async t=>{
+ const x=setup(t);
+ for(const id of [903,904,905]){
+  x.put('next',9);
+  await x.send(id,'/start yadro_event_next');
+  const row=queued(x,id),before=x.all.length;
+  if(id===903)x.local.prepare("INSERT INTO yadro_public_bookings VALUES(?,'next','registered','member',?)").run(String(id),new Date().toISOString());
+  if(id===904)x.put('next',9,{cancelled:true});
+  if(id===905)x.put('next',-1);
+  await followups(x.env,{},row.due);
+  assert.equal(x.all.length,before);assert.equal(queued(x,id),undefined);
+ }
+});

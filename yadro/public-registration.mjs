@@ -302,6 +302,7 @@ export async function publicUpdate(u,env) {
     if(d.answers)d.signal='form';
     if(d.interest)d.signal=d.payment?'link':'interest';
   }
+  if(d.event||d.signal==='yes')d.inviteStart=events.find(e=>e.id===f.eventId)?.date;
   s.seen=[...(s.seen||[]).slice(-23),update];
   if(!await save(env,id,s,before)){
     await speak(env,id,'Данные записи изменились. Открой актуальную афишу: /start yadro_events');return true;
