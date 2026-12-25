@@ -19,14 +19,14 @@ export function clubCount(state,questions,from){
   state.prefilled&&state.answers[q.key]!=null&&(state.answers[q.key]||!q.required);
  return questions.filter(known).length;
 }
-function plan(env,id,kind,target,token,done,total,now){
- const guard=kind==='event'?" WHERE EXISTS(SELECT 1 FROM yadro_public_state WHERE user_id=? AND json_extract(body,'$.tx')=?)":" WHERE 1";
+function plan(env,id,kind,target,token,done,total,now,due=daytime(now+2*hour)){
+ const guard=kind!=='club'?" WHERE EXISTS(SELECT 1 FROM yadro_public_state WHERE user_id=? AND json_extract(body,'$.tx')=?)":" WHERE 1";
  return query(env,`INSERT INTO form_followups(user_id,kind,target,token,done,total,due,last_due,sent)
  SELECT ?,?,?,?,?,?,?,?,0${guard} ON CONFLICT(user_id) DO UPDATE SET
  kind=excluded.kind,target=excluded.target,token=excluded.token,done=excluded.done,total=excluded.total,
  due=CASE WHEN kind=excluded.kind AND target=excluded.target AND sent>0 THEN excluded.last_due ELSE excluded.due END,last_due=excluded.last_due,
  sent=CASE WHEN kind=excluded.kind AND target=excluded.target THEN sent ELSE 0 END`,
- String(id),kind,target,token,done,total,daytime(now+2*hour),daytime(now+24*hour),...(kind==='event'?[String(id),token]:[]));
+ String(id),kind,target,token,done,total,due,daytime(now+24*hour),...(kind!=='club'?[String(id),token]:[]));
 }
 export async function clubQuestion(env,id,state,questions,from,now=Date.now()){
  const done=clubCount(state,questions,from);
@@ -36,8 +36,15 @@ export function stop(env,id,kind){
  return query(env,'DELETE FROM form_followups WHERE user_id=?'+(kind?' AND kind=?':''),String(id),...(kind?[kind]:[]));
 }
 export function eventPlan(env,id,s,now=Date.now()){
- const f=s.flow;
- if(!s.active||f.member||![...fields,'profile_review'].includes(f.step))return query(env,"DELETE FROM form_followups WHERE user_id=? AND kind='event' AND EXISTS(SELECT 1 FROM yadro_public_state WHERE user_id=? AND json_extract(body,'$.tx')=?)",String(id),String(id),s.tx);
+ const f=s.flow,d=s.delivery;
+ // Only a fresh opening or a positive RSVP starts this timer. Cancelling a form
+ // also returns to the gate, but must never schedule a new invitation.
+ if(s.active&&((f.step==='event'&&d?.event)||(f.step==='gate'&&d?.signal==='yes'))){
+  const start=Date.parse(d.inviteStart);
+  const due=daytime(Math.min(now+2*hour,Math.max(now+hour/4,start-hour/2)));
+  if(due<start)return plan(env,id,'invite',f.eventId,s.tx,0,0,now,due);
+ }
+ if(!s.active||f.member||![...fields,'profile_review'].includes(f.step))return query(env,"DELETE FROM form_followups WHERE user_id=? AND kind IN ('event','invite') AND EXISTS(SELECT 1 FROM yadro_public_state WHERE user_id=? AND json_extract(body,'$.tx')=?)",String(id),String(id),s.tx);
  const done=fields.filter(k=>String(f.profile[k]||'').trim()).length;
  return plan(env,id,'event',f.eventId,s.tx,done,3,now);
 }
@@ -76,16 +83,25 @@ async function resolve(env,row,clubs,now){
   if(!await clubState(env,row,clubs))return;
   return {title:clubs[row.target].title,callback_data:prefix+row.token};
  }
- const event=await query(env,`SELECT s.revision,json_extract(e.payload,'$.title') title,
+ const early=row.kind==='invite';
+ const event=await query(env,`SELECT s.revision,json_extract(s.body,'$.flow.step') step,json_extract(e.payload,'$.title') title,
  json_extract(e.payload,'$.date') start FROM yadro_public_state s JOIN crm_events e ON e.id=?
  WHERE s.user_id=? AND json_extract(s.body,'$.tx')=? AND json_extract(s.body,'$.active')=1
  AND json_extract(s.body,'$.flow.eventId')=e.id
- AND json_extract(s.body,'$.flow.step') IN ('project','issue','help','profile_review')
+ AND json_extract(s.body,'$.flow.step') IN ${early?"('event','gate')":"('project','issue','help','profile_review')"}
+ ${early?"AND NOT EXISTS(SELECT 1 FROM yadro_public_bookings WHERE user_id=s.user_id AND event_id=e.id)":""}
  AND coalesce(json_extract(e.payload,'$.published'),1)=1
  AND coalesce(json_extract(e.payload,'$.cancelled'),0)=0 AND coalesce(json_extract(e.payload,'$.draft'),0)=0
  AND coalesce(json_extract(e.payload,'$.demo'),0)=0 AND coalesce(json_extract(e.payload,'$.test'),0)=0
  AND NOT EXISTS(SELECT 1 FROM yadro_public_bookings WHERE user_id=s.user_id AND status IN ('registered','waitlist','attended') AND kind='guest')`,row.target,row.user_id,row.token).first();
  if(!(Date.parse(event?.start)>now))return;
+ if(early){
+  const gate=event.step==='gate';
+  const date=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date(event.start));
+  const body=gate?'Ты можешь прийти гостем. Осталось заполнить или подтвердить анкету.':'Твоя запись пока не подтверждена.';
+  return {text:'<b>'+escape(event.title)+'</b>\n\n🗓 '+date+' МСК\n\n'+body+'\n\n<b>'+(gate?'Продолжим регистрацию?':'Сможешь прийти?')+'</b>',
+   button:gate?'Прийти на встречу гостем':'Да, смогу',callback_data:'yp:'+event.revision.toString(36)+(gate?':guest':':check')};
+ }
  return {title:event.title,callback_data:'yp:'+event.revision.toString(36)+':resume_form'};
 }
 export async function followups(env,clubs,now=Date.now()){
@@ -99,12 +115,12 @@ export async function followups(env,clubs,now=Date.now()){
    if(row.blocked||row.subscribed===0||row.sent>=2||now>row.last_due+2*hour){await remove();continue}
    const target=await resolve(env,row,clubs,now);
    if(!target){await remove();continue}
-   const last=row.sent===1||now>=row.last_due;
+   const last=row.kind==='invite'||row.sent===1||now>=row.last_due;
    const claimed=await query(env,`UPDATE form_followups SET sent=?,due=last_due WHERE user_id=? AND token=? AND sent=? AND due=?`,
     last?2:1,row.user_id,row.token,row.sent,row.due).run();
    if(!claimed.meta.changes)continue;
-   await api(env,'sendMessage',{chat_id:row.user_id,parse_mode:'HTML',text:reminderText(row,target.title),
-    reply_markup:{inline_keyboard:[[{text:row.done===row.total?'Проверить ответы':'Продолжить анкету',callback_data:target.callback_data}]]}});
+   await api(env,'sendMessage',{chat_id:row.user_id,parse_mode:'HTML',text:target.text||reminderText(row,target.title),
+    reply_markup:{inline_keyboard:[[{text:target.button||(row.done===row.total?'Проверить ответы':'Продолжить анкету'),callback_data:target.callback_data}]]}});
   }catch{console.error('Form reminder unavailable')}
  }
 }
