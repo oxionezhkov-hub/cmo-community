@@ -9,7 +9,7 @@ const photo=value=>value?.startsWith('/official-media/') && pictures[value.split
   'data:image/jpeg;base64,'+pictures[value.split('/').pop()] : value||'';
 const plain=s=>s.replace(/<\/?b>/g,'').replace(/<a [^>]+>(.*?)<\/a>/g,'$1').replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 export async function seed(db,links){
- const {results}=await db.prepare("SELECT json_remove(payload,'$.zoom') AS data FROM crm_events WHERE id IN (?,?,?,?) ORDER BY json_extract(payload,'$.date')").bind(...ids).all();
+ const {results}=await db.prepare("SELECT json_remove(payload,'$.zoom','$.recordingUrl') AS data FROM crm_events WHERE id IN (?,?,?,?) ORDER BY json_extract(payload,'$.date')").bind(...ids).all();
  const events=results.map(r=>JSON.parse(r.data)).filter(e=>e.published!==false&&!e.draft&&!e.test&&!e.demo);
  if(!events.length)throw Error('Missing examples');
  const example=events.at(-1), images={}, cards=[];

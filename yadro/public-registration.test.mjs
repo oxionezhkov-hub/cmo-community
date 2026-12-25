@@ -91,10 +91,8 @@ test('both public links share one registration; catalog edits its original messa
   const correctCancel=x.last(id).reply_markup.inline_keyboard[1][0].callback_data;
   await ownerUpdate(x.callback(id,correctCancel),x.env);assert.equal(x.booking(id,'assistant-dec20').status,'registered');
   assert.match(x.last(id).text,/Встреча уже началась/);
-  await publicDeliver(x.env,'after','assistant-dec20',id,renewed.registered_at);
+  assert.equal(await publicDeliver(x.env,'after','assistant-dec20',id,renewed.registered_at),false);
   assert.equal(x.booking(id,'assistant-dec20').status,'registered');
-  assert.match(x.last(id).text,/Встреча завершилась/);
-  await x.click(id,'Записаться на другую встречу');assert.match(x.last(id).text,/Ближайшие встречи/);
 });
 test('confirmed guest attendance restricts future registration; active residents book, checkout notifies owner on issuance',async t=>{
   const x=setup(t),id=110,direct='/start yadro_event_next';
@@ -280,4 +278,23 @@ test('early reminders skip an existing booking, cancelled event and expired star
   await followups(x.env,{},row.due);
   assert.equal(x.all.length,before);assert.equal(queued(x,id),undefined);
  }
+});
+
+test('recording checks membership again without needing a booking',async t=>{
+  const x=setup(t),id=134;
+  x.put('past',-1,{recordingUrl:'https://cmo.pro/yadro/meetings/private-replay',recordingSummary:'Один\n\nДва\n\nТри',image:'https://cmo.pro/poster.jpg'});
+  assert.ok(await publicDeliver(x.env,'recording','past',id));
+  assert.match(x.last(id).caption,/Хотите получить запись/);
+  await x.click(id,'Получить запись');
+  assert.match(x.last(id).caption,/доступна участникам/);
+  await x.click(id,'Перейти к оплате');
+  assert.match(x.last(id).caption,/5 000/);
+  assert.match(x.last(100).text,/Telegram ID 134/);
+  assert.doesNotMatch(JSON.stringify(x.last(id)),/private-replay/);
+  x.kv.set('user:'+id,{approved:true});
+  await ownerUpdate(x.callback(id,'yp:recording:past'),x.env);
+  assert.match(x.last(id).text,/private-replay/);
+  x.kv.set('user:'+id,{approved:true,stoppedAt:'today'});
+  await ownerUpdate(x.callback(id,'yp:recording:past'),x.env);
+  assert.match(x.last(id).caption,/доступна участникам/);
 });

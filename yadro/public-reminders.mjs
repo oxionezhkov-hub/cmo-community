@@ -1,3 +1,4 @@
+import {recordingDue} from './public-events.mjs';
 import { ownerReminderTimes } from './owner-preview/reminders.js';
 
 const EVENT = /^[A-Za-z0-9_-]{1,36}$/;
@@ -42,12 +43,17 @@ export async function runPublicReminders(controller, env, deliver, now = Date.no
   const counters = { sent: 0, skipped: 0, failed: 0 };
   if (!db || typeof deliver !== 'function' || !Number.isFinite(tick) || !Number.isFinite(now)) return counters;
   const { results: events } = await db.prepare('SELECT id,payload FROM crm_events').all();
-  let remaining = REMINDERS_PER_TICK;
+  let remaining = REMINDERS_PER_TICK, recordings = 10;
   for (const { id, payload } of events) {
     if (!EVENT.test(id)) continue;
     const date = eventDate(payload);
     const slot = ownerReminderTimes(date).find(({ due, expires }) => due <= Math.min(tick, now) && now < expires);
-    if (!slot) continue;
+    if (date && recordings) {
+      const ready=recordingDue(JSON.parse(payload));
+      if(ready<=Math.min(now,tick) && now<ready+86400000)
+        recordings-=await sendRecordings(db,env,deliver,id,ready,recordings,counters);
+    }
+    if (!slot || slot.phase==="after") continue;
     const { phase, due } = slot;
     const { results } = await db.prepare(SELECT).bind(id, new Date(due).toISOString(), phase, phase, remaining).all();
     for (const { user_id: user, registered_at: enrolled } of results) {
@@ -69,4 +75,35 @@ export async function runPublicReminders(controller, env, deliver, now = Date.no
     if (!remaining) break;
   }
   return counters;
+}
+
+// A receipt belongs to a person and meeting, even without a booking.
+// Keep legacy agenda receipts intact and never reuse a registration timestamp.
+const RECORDING = 'recording-v1';
+async function sendRecordings(db,env,deliver,id,due,limit,counters) {
+  const {results}=await db.prepare(`
+    WITH audience AS (
+      SELECT user_id FROM yadro_public_bookings WHERE event_id=? AND status IN ('registered','attended','missed','waitlist')
+      UNION
+      SELECT id FROM crm_dialog WHERE direction='system' AND ts<=? AND
+        (body=? OR (substr(ref,1,9)='PUBLIC-3-' AND substr(ref,instr(ref,':')+1)=?))
+    )
+    SELECT a.user_id FROM audience a LEFT JOIN crm_people p ON p.id=a.user_id
+    WHERE coalesce(p.blocked,0)=0
+      AND NOT EXISTS (SELECT 1 FROM yadro_public_bookings b WHERE b.user_id=a.user_id AND b.event_id=? AND b.status='cancelled')
+      AND NOT EXISTS (SELECT 1 FROM yadro_public_reminders r WHERE r.user_id=a.user_id AND r.event_id=? AND r.registered_at=? AND r.phase='after')
+    ORDER BY a.user_id LIMIT ?`).bind(id,new Date(due).toISOString(),'Запустил · Регистрация на встречу Ядра · '+id,id,id,id,RECORDING,limit).all();
+  for(const {user_id:user} of results){
+    const claim=await db.prepare(`INSERT OR IGNORE INTO yadro_public_reminders
+      (user_id,event_id,registered_at,phase,due_at,status) VALUES(?,?,?,'after',?,'claimed')`)
+      .bind(user,id,RECORDING,due).run();
+    if(claim.meta.changes!==1)continue;
+    let status;
+    try{
+      status=USER.test(user) && await deliver(env,'recording',id,user,RECORDING) ? 'sent':'skipped';
+    }catch{status='failed';}
+    await db.prepare(FINISH).bind(status,user,id,RECORDING,'after').run();
+    counters[status]++;
+  }
+  return results.length;
 }

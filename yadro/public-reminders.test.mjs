@@ -57,7 +57,7 @@ test('one timed delivery per registered user and phase, including concurrent inv
   const deliver = async (_env,phase,id,user,time) => sent.push([phase,id,user,time]);
   for (const t of [MORNING,FIVE,AFTER]) await Promise.all([tick(env,deliver,t),tick(env,deliver,t)]);
   const actual = sent.map(row=>row[0]+':'+row[2]).sort();
-  assert.deepEqual(actual,['after:11','after:12','after:16','five:11','five:12','morning:11','morning:12']);
+  assert.deepEqual(actual,['five:11','five:12','morning:11','morning:12']);
   assert.ok(sent.every(row=>row[1]===EVENT&&row[3]===BEFORE));
 });
 
@@ -88,8 +88,8 @@ test('ignores future and expired reminder slots and keeps uncertain delivery cla
   register('11');
   await tick(env,()=>assert.fail('early'),FIVE-1);
   await tick(env,()=>assert.fail('late'),START,FIVE);
-  await tick(env,()=>{throw Error('Network failed after send');},AFTER);
-  await tick(env,()=>assert.fail('duplicate'),AFTER+1);
+  await tick(env,()=>{throw Error('Network failed after send');},FIVE);
+  await tick(env,()=>assert.fail('duplicate'),FIVE+1);
   assert.equal(local.prepare("SELECT status FROM yadro_public_reminders WHERE user_id='11'").get().status,'failed');
 });
 
@@ -166,4 +166,20 @@ test('meeting funnel keeps event boundaries, repeated steps, visits and paid imp
   assert.deepEqual(paths[1].steps.map(s=>s.key),['open','booked']);
   assert.equal(paths[1].status,'attended');
   assert.equal((await meetingPaths(env.YADRO_REVIEW_DB)).find(p=>p.id==='22').steps.length,0);
+});
+
+test('late recording includes abandoned starts and opens only once, skips cancellations and blocked people',async()=>{
+  const {env,register,event,local}=fixture();
+  register('11');register('15','cancelled');
+  const ready=AFTER+3600000;
+  event(EVENT,DATE,60,{image:'cover',recordingReadyAt:ready,recordingUrl:'https://cmo.pro/yadro/meetings/test',recordingSummary:'1\n\n2\n\n3'});
+  for(const id of ['11','12','14','15'])local.prepare("INSERT INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,'system','FLOW-1',?,?)").run(id,'Запустил · Регистрация на встречу Ядра · '+EVENT,BEFORE);
+  local.prepare("INSERT INTO crm_dialog(id,direction,ref,ts) VALUES('13','system',?,?)").run('PUBLIC-3-7:'+EVENT,BEFORE);
+  local.exec("INSERT INTO crm_people(id,blocked) VALUES('14',1)");
+  const sent=[],deliver=async(_,phase,eventId,id)=>sent.push(phase+id);
+  await tick(env,deliver,ready-1);
+  assert.equal(sent.length,0);
+  await Promise.all([tick(env,deliver,ready),tick(env,deliver,ready)]);
+  await tick(env,deliver,ready+1);
+  assert.deepEqual(sent.sort(),['recording11','recording12','recording13']);
 });
