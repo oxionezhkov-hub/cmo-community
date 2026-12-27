@@ -95,6 +95,12 @@ async function resolve(env,row,clubs,now){
  AND coalesce(json_extract(e.payload,'$.demo'),0)=0 AND coalesce(json_extract(e.payload,'$.test'),0)=0
  AND NOT EXISTS(SELECT 1 FROM yadro_public_bookings WHERE user_id=s.user_id AND status IN ('registered','waitlist','attended') AND kind='guest')`,row.target,row.user_id,row.token).first();
  if(!(Date.parse(event?.start)>now))return;
+ // Fixed invitations take precedence over a simultaneous inactivity reminder.
+ const start=Date.parse(event.start),final=start-hour/2;
+ const morning=Math.floor((start+3*hour)/(24*hour))*24*hour+6*hour;
+ const slot=now>=final-hour/4?final:morning<final&&Math.abs(now-morning)<hour/4?morning:null;
+ if(slot!==null && await query(env,`SELECT 1 FROM crm_dialog WHERE id=? AND direction='system'
+   AND ref GLOB 'PUBLIC-3-*:'||? AND ts<=? LIMIT 1`,row.user_id,row.target,new Date(slot).toISOString()).first())return;
  if(early){
   const gate=event.step==='gate';
   const date=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}).format(new Date(event.start));

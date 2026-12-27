@@ -43,11 +43,12 @@ export async function runPublicReminders(controller, env, deliver, now = Date.no
   const counters = { sent: 0, skipped: 0, failed: 0 };
   if (!db || typeof deliver !== 'function' || !Number.isFinite(tick) || !Number.isFinite(now)) return counters;
   const { results: events } = await db.prepare('SELECT id,payload FROM crm_events').all();
-  let remaining = REMINDERS_PER_TICK, recordings = 10;
+  let remaining = REMINDERS_PER_TICK, recordings = 10, invites = 40;
   for (const { id, payload } of events) {
     if (!EVENT.test(id)) continue;
     const date = eventDate(payload);
     const slot = ownerReminderTimes(date).find(({ due, expires }) => due <= Math.min(tick, now) && now < expires);
+    if(date && invites) invites-=await inviteOpeners(db,env,deliver,id,date,tick,now,invites,counters);
     if (date && recordings) {
       const ready=recordingDue(JSON.parse(payload));
       if(ready<=Math.min(now,tick) && now<ready+86400000)
@@ -103,6 +104,44 @@ async function sendRecordings(db,env,deliver,id,due,limit,counters) {
       status=USER.test(user) && await deliver(env,'recording',id,user,RECORDING) ? 'sent':'skipped';
     }catch{status='failed';}
     await db.prepare(FINISH).bind(status,user,id,RECORDING,'after').run();
+    counters[status]++;
+  }
+  return results.length;
+}
+
+// An invitation belongs to the event, independent of the current form or checkout.
+// Prefix the receipt so a later booking still gets its own Zoom reminders.
+async function inviteOpeners(db,env,deliver,id,date,tick,now,limit,counters){
+  const start=Date.parse(date), final=start-30*60000;
+  const morning=ownerReminderTimes(date).find(slot=>slot.phase==='morning');
+  const late=final<=Math.min(tick,now)&&now<start;
+  if(!late&&!(morning&&morning.due<final&&morning.due<=Math.min(tick,now)&&now<Math.min(final,morning.expires)))return 0;
+  const due=late?final:morning.due, phase=late?'five':'morning';
+  const receipt='invite:'+due;
+  const {results}=await db.prepare(`
+    WITH opened AS (
+      SELECT id user_id,max(seq) last_open FROM crm_dialog
+      WHERE direction='system' AND ref GLOB 'PUBLIC-3-*:'||? AND ts<=? GROUP BY id
+    )
+    SELECT o.user_id FROM opened o LEFT JOIN crm_people p ON p.id=o.user_id
+    WHERE coalesce(p.blocked,0)=0
+      AND NOT EXISTS(SELECT 1 FROM yadro_public_bookings WHERE user_id=o.user_id AND event_id=?)
+      AND NOT EXISTS(SELECT 1 FROM crm_dialog WHERE id=o.user_id AND direction='system'
+        AND ref GLOB 'STEP-*:cancel_form:'||? AND seq>o.last_open)
+      AND NOT EXISTS(SELECT 1 FROM yadro_public_reminders WHERE user_id=o.user_id AND event_id=? AND registered_at=? AND phase=?)
+    ORDER BY o.user_id LIMIT ?`).bind(id,new Date(due).toISOString(),id,id,id,receipt,phase,limit).all();
+  for(const {user_id:user} of results){
+    const claim=await db.prepare(`INSERT OR IGNORE INTO yadro_public_reminders
+      (user_id,event_id,registered_at,phase,due_at,status)
+      SELECT ?,?,?,?,?,'claimed' WHERE NOT EXISTS(
+        SELECT 1 FROM yadro_public_bookings WHERE user_id=? AND event_id=?)`)
+      .bind(user,id,receipt,phase,due,user,id).run();
+    if(!claim.meta.changes)continue;
+    let status;
+    try{
+      status=USER.test(user)&&await deliver(env,late?'invite30':'inviteMorning',id,user,date)?'sent':'skipped';
+    }catch{status='failed';}
+    await db.prepare(FINISH).bind(status,user,id,receipt,phase).run();
     counters[status]++;
   }
   return results.length;

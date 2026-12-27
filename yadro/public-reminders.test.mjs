@@ -183,3 +183,21 @@ test('late recording includes abandoned starts and opens only once, skips cancel
   await tick(env,deliver,ready+1);
   assert.deepEqual(sent.sort(),['recording11','recording12','recording13']);
 });
+
+test('unbooked opens including checkout get morning and final reminders once per meeting',async()=>{
+ const {env,register,local}=fixture();
+ for(const user of ['11','12','13','14','15']){
+  local.prepare("INSERT INTO crm_dialog(id,direction,ref,ts) VALUES(?,'system',?,?)").run(user,'PUBLIC-3-7:'+EVENT,user==='15'?new Date(MORNING+60000).toISOString():BEFORE);
+ }
+ local.prepare("INSERT INTO crm_dialog(id,direction,ref,ts) VALUES('11','system',?,?)").run('STEP-8:link:'+EVENT,BEFORE);
+ local.prepare("INSERT INTO crm_dialog(id,direction,ref,ts) VALUES('14','system',?,?)").run('STEP-8:cancel_form:'+EVENT,BEFORE);
+ register('13','cancelled');
+ const sent=[],deliver=async(_,phase,eventId,id)=>sent.push(phase+id);
+ await Promise.all([tick(env,deliver,MORNING),tick(env,deliver,MORNING)]);
+ register('12');
+ await tick(env,deliver,START-1800001);
+ await tick(env,deliver,START-1800000);
+ await tick(env,deliver,START-60000);
+ await tick(env,deliver,START);
+ assert.deepEqual(sent.sort(),['five12','invite3011','invite3015','inviteMorning11','inviteMorning12']);
+});

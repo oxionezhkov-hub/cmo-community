@@ -195,7 +195,7 @@ async function dispatchTransition(env,id,s,events) {
   if(d.interest)await noteStage(env,id,5,d.update,'Запросил условия CMO Ядра');
   await deliverView(env,id,s,events,d.edit);
   if(d.signal && s.flow.eventId){
-    const labels={yes:'Подтверждена готовность прийти',guest:'Выбран гостевой доступ',link:'Отправлена ссылка на оплату',interest:'Открыты условия Ядра',form:'Анкета для встречи готова'};
+    const labels={cancel_form:'Отменил заполнение анкеты',yes:'Подтверждена готовность прийти',guest:'Выбран гостевой доступ',link:'Отправлена ссылка на оплату',interest:'Открыты условия Ядра',form:'Анкета для встречи готова'};
     try{
       await stmt(env.YADRO_REVIEW_DB,"INSERT OR IGNORE INTO crm_dialog(id,direction,ref,body,ts) VALUES(?,'system',?,?,?)",
       id,'STEP-'+d.update+':'+d.signal+':'+s.flow.eventId,labels[d.signal],d.signal==='link'?new Date().toISOString():d.started).run();
@@ -306,6 +306,7 @@ export async function publicUpdate(u,env) {
     }
   }
   if(f.step!=='unavailable'){
+    if(action==='cancel_form')d.signal='cancel_form';
     if(action==='check')d.signal='yes';
     if(action==='guest')d.signal='guest';
     if(d.answers)d.signal='form';
@@ -321,6 +322,25 @@ export async function publicUpdate(u,env) {
 export async function publicDeliver(env,phase,eventId,userId,registeredAt) {
   const id=String(userId);
   if(!USER_ID.test(id)||!EVENT_ID.test(eventId))return false;
+  if(phase==='inviteMorning'||phase==='invite30'){
+    const row=await stmt(env.YADRO_REVIEW_DB,`SELECT json_remove(payload,'$.image','$.zoom','$.recordingUrl') item
+      FROM crm_events WHERE id=? AND NOT EXISTS(SELECT 1 FROM yadro_public_bookings WHERE user_id=? AND event_id=?)
+      AND NOT EXISTS(SELECT 1 FROM channel_membership WHERE user_id=? AND subscribed=0)`,eventId,id,eventId,id).first();
+    const e=row&&JSON.parse(row.item);
+    if(!isPublicEvent(e)||e.date!==registeredAt)return false;
+    const s=await state(env,id);
+    const step=s?.active&&s.flow.eventId===eventId?s.flow.step:null;
+    const resume=inputs.includes(step);
+    const action=resume?'resume_form':step==='gate'?'guest':step==='event'?'check':null;
+    const button=action?{text:resume?'Продолжить анкету':action==='guest'?'Прийти гостем':'Да, смогу',callback_data:cbFor(s,action)}:
+      {text:'Продолжить регистрацию',url:'https://t.me/cmo_razbory_bot?start=yadro_event_'+eventId};
+    const time=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(new Date(e.date));
+    const title=phase==='inviteMorning'?'🗓 Сегодня в '+time+' МСК':'🔴 Скоро начинаем · '+time+' МСК';
+    const prompt=resume?'Осталось закончить анкету, чтобы получить ссылку на встречу.':'Твоя запись пока не подтверждена. Сможешь прийти?';
+    if(!isPublicEvent(e))return false;
+    await postCard(env,id,{title,text:'<b>'+escape(e.title)+'</b>\n\n'+prompt},[[button]]);
+    return true;
+  }
   if(phase==='recording'){
     const e=await recordingEvent(env,eventId);
     if(!e)return false;
