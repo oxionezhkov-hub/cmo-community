@@ -298,3 +298,23 @@ test('recording checks membership again without needing a booking',async t=>{
   await ownerUpdate(x.callback(id,'yp:recording:past'),x.env);
   assert.match(x.last(id).caption,/доступна участникам/);
 });
+
+test('fixed reminders continue the current step and never reveal Zoom before booking',async t=>{
+ const x=setup(t),id=914;
+ await x.send(id,'/start yadro_event_next');
+ const date=JSON.parse(x.local.prepare("SELECT payload FROM crm_events WHERE id='next'").get().payload).date;
+ const remind=phase=>publicDeliver(x.env,phase,'next',id,date);
+ assert.ok(await remind('inviteMorning'));
+ assert.doesNotMatch(x.last(id).text,/zoom/i);
+ await x.click(id,'Да, смогу');
+ await x.click(id,'Прийти на встречу гостем');
+ await x.send(id,'Проект');
+ assert.ok(await remind('invite30'));
+ await x.click(id,'Продолжить анкету');
+ assert.equal(x.state(id).flow.step,'issue');
+ assert.equal(x.state(id).flow.profile.project,'Проект');
+ await x.click(id,'Отменить регистрацию');
+ await x.click(id,'Сразу вступить в CMO Ядро');
+ assert.ok(await remind('invite30'));
+ assert.match(x.last(id).reply_markup.inline_keyboard[0][0].url,/start=yadro_event_next$/);
+});
