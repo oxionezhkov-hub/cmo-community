@@ -92,9 +92,12 @@
 <script>
 'use strict';
 const endpoint = '/yadro-admin/api/';
-const menu = [['events','Встречи','calendar'],['users','Пользователи','users'],['dialogs','Диалоги','chat']];
+const menu = [['events','Встречи','calendar'],['users','Пользователи','users'],['dialogs','Диалоги','chat'],['residents','Модерация','shield'],['pairs','Метчи','pair'],['analytics','Аналитика','stats']];
 const steps = [['','Новый пользователь'],['group_seen','В общих чатах'],['form_done','Заполнил анкету'],['event_interest','Заинтересовался встречей'],['event_confirmed','Подтвердил участие'],['core_interest','Заинтересовался Ядром'],['core_joined','В Ядре']];
 const glyphs = {
+  shield:'<path d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-5"/>',
+  pair:'<path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/>',
+  stats:'<path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/>',
   calendar:'<path d="M8 3v4m8-4v4M4 10h16"/><rect x="4" y="5" width="16" height="16" rx="2"/>',
   users:'<circle cx="9" cy="8" r="3"/><path d="M3 19v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-14a3 3 0 0 1 0 6m5 8v-2a4 4 0 0 0-3-4"/>',
   chat:'<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4zm4 3h8m-8 4h5"/>',
@@ -337,7 +340,7 @@ function usersView(){
   return title+tabs+filter+'<div class="tools">' +search(app.query,'user-search','Найти пользователя')+'<select class="field" id="user-sort" aria-label="Сортировка">'+sorts.map(([key,title])=>'<option value="'+key+'"'+(app.sort===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div><div id="user-table" class="user-table">'+userRows()+'</div>';
 }
 function dialogUsers(){
-  const users=matching(app.users,app.dialogQuery).sort((a,b)=>dateValue(b.dialog_at)-dateValue(a.dialog_at)||nameOf(a).localeCompare(nameOf(b),'ru'));
+  const users=matching(app.users.filter(u=>!u.residentOnly),app.dialogQuery).sort((a,b)=>dateValue(b.dialog_at)-dateValue(a.dialog_at)||nameOf(a).localeCompare(nameOf(b),'ru'));
   return users.length?users.map(user=>'<button type="button" class="user-row" data-action="select-user" data-value="'+esc(userKey(user))+'" aria-pressed="'+(userKey(user)===app.user)+'">'+person(user)+(user.dialog_at?'<time class="muted">'+esc(when(user.dialog_at))+'</time>':'')+'</button>').join(''):blank(app.dialogQuery?'По этому запросу никого нет.':'Пользователей пока нет.');
 }
 const mediaLabels={voice:'Голосовое сообщение',video:'Видео',video_note:'Видеосообщение',photo:'Фото',document:'Файл',audio:'Аудио',animation:'Анимация',sticker:'Стикер'};
@@ -412,7 +415,7 @@ function dialogsView(){
 function render(){
   if(!login.authenticated)return;
   $('#nav').innerHTML=menu.map(([key,title,glyph])=>'<button type="button" data-action="nav" data-value="'+key+'"'+(app.page===key?' aria-current="page"':'')+'>'+icon(glyph)+title+'</button>').join('');
-  $('#main').innerHTML={events:eventsView,users:usersView,dialogs:dialogsView}[app.page]();
+  $('#main').innerHTML={events:eventsView,users:usersView,dialogs:dialogsView,residents:residentsView,pairs:residentsView,analytics:residentsView}[app.page]();
   showAvatars($('#main'));
 
 }
@@ -426,6 +429,7 @@ async function request(path,method='GET',body){
 }
 async function api(path,method,body){return (await request(path,method,body)).json();}
 function showLogin(note=''){
+  app.res=null;
   app.paths=null;app.pathRequest++;app.userTab='list';app.segment='';
   drafts.clear();
   login.authenticated=false;
@@ -444,7 +448,7 @@ function loginResult(result){
   if(login.authenticated)return;
   login.authenticated=true;$('#login').hidden=true;$('#login').replaceChildren();$('#layout').hidden=false;
   if(location.hash==='#funnel')openFunnel();
-  else navigate('events');
+  else navigate(menu.find(([k])=>'#'+k===location.hash)?.[0]||'events');
 }
 async function auth(path,method='GET'){return api('auth/'+path,method);}
 async function signIn(form,{password}){
@@ -596,8 +600,9 @@ function answers(value){
 function showJourney(id){
   const user=app.users.find(u=>userKey(u)===id);
   if(!user)return;
+  if(user.residentOnly)return residentDetail(id);
   const tags=funnel.slice(1).filter(([field])=>joined(user[field])).map(([,title])=>label(title,'good')).join('');
-  openModal('Путь пользователя · CJM','<div class="detail">'+person(user,true)+
+  openModal('Путь пользователя · CJM','<div class="detail">'+person(user,true)+residentInfo(user.resident)+
     '<div class="actions">'+action('Профиль','user-detail',{value:id})+action('Диалог','select-user',{value:id,glyph:'chat'})+'</div>'+
     '<h3>Этап CRM · '+esc(steps[stage(user)][1])+'</h3><div class="path-tags">'+tags+'</div>'+
     '<div data-path><div data-overview></div><details><summary>Журнал бота и нажатий</summary><ol class="path-log"></ol><div data-next></div></details></div></div>');
@@ -638,13 +643,14 @@ async function loadJourney(id,box,before){
 
 function userDetail(id){
   const user=app.users.find(item=>userKey(item)===id);if(!user)return;
+  if(user.residentOnly)return residentDetail(id);
   const delivery=user.blocked==null?labels.unknown:joined(user.blocked)?labels.blocked:labels.active;
   const about=listPairs([['Telegram ID',user.id],['Имя',user.name],['Username',user.username?handleOf(user):'—'],['О себе',user.bio],['Доставка',delivery],['Канал',subscription(user)],['Проверка подписки',when(user.checked_at)],['Последняя активность',when(user.last_active)]]);
   const progress=listPairs(steps.slice(1).map(([key,label])=>[label,joined(user[key])?'Да':'—']));
   const link=user.username&&/^\w{1,32}$/.test(String(user.username).replace(/^@/,''))?'<a class="button small" target="_blank" rel="noopener noreferrer" href="https://t.me/'+esc(String(user.username).replace(/^@/,''))+'">Профиль в Telegram</a>':'';
   const convo=action('Путь пользователя','journey',{type:'small',value:id})+action('Написать','select-user',{type:'small',value:id});
   const status='<label>Этап<select name="stage" class="field">'+steps.map(([,label],i)=>'<option value="'+i+'"'+(stage(user)===i?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
-  openModal('Данные пользователя','<form data-form="stage" data-value="'+esc(id)+'"><div class="detail">'+person(user,true)+'<div class="actions">'+convo+link+'</div>'+about+'<h3>Ответы анкеты</h3>'+answers(user.answers)+'<h3>Отметки этапов</h3>'+progress+'</div><div class="form">'+status+'<p class="error" role="alert"></p></div>'+modalButtons('Сохранить этап')+'</form>');
+  openModal('Данные пользователя','<form data-form="stage" data-value="'+esc(id)+'"><div class="detail">'+person(user,true)+'<div class="actions">'+convo+link+'</div>'+about+residentInfo(user.resident)+'<h3>Ответы анкеты</h3>'+answers(user.answers)+'<h3>Отметки этапов</h3>'+progress+'</div><div class="form">'+status+'<p class="error" role="alert"></p></div>'+modalButtons('Сохранить этап')+'</form>');
 }
 function paid(){openModal('Импорт оплат','<form data-form="paid"><div class="form"><p class="muted">Вставь Telegram username оплативших пользователей через запятую, пробел или с новой строки.</p>'+notes('Username','usernames','','required placeholder="@username" rows="6"')+'<p class="error" role="alert"></p><p class="result" aria-live="polite"></p></div>'+modalButtons('Импортировать')+'</form>',{focus:'textarea'});}
 async function clipboard(text,notice='Идентификатор скопирован'){
@@ -759,13 +765,76 @@ async function openFunnel(){
 window.addEventListener('hashchange',()=>{
   if(login.authenticated&&location.hash==='#funnel')openFunnel();
 });
+const residentPages=['residents','pairs','analytics'];
+const residentSteps={consent:'Открыл анкету',name:'Имя',about:'О себе',request:'Запрос',preview:'Проверил визитку',review:'На проверке',approved:'Одобрено',rejected:'Отклонено',processing:'Обработка',error:'Проверь доступ вручную'};
+async function refreshResidents(){
+  const data=await api('residents');
+  if(!login.authenticated)return;
+  app.res=data;
+  if(residentPages.includes(app.page))render();
+}
+function residentInfo(row){
+  if(!row)return '';
+  const p=row.profile;
+  return '<h3>Бизнес-резиденты · '+esc(row.origin||row.source)+'</h3>'+listPairs([
+    ['Telegram ID',row.id],['Имя',p.name],['Username',p.username?'@'+p.username:'—'],['О себе',p.about],['Запрос',p.request],
+    ...(row.joined?[['Одобрено',when(row.joined)],['Визитка',row.hidden?'Скрыта':'Опубликована']]:[])
+  ]);
+}
+function residentPath(id,data){
+  const events=data.history.filter(h=>h.id===id).map(h=>[h.at,residentSteps[h.action]||h.action]);
+  const person=data.people.find(p=>p.id===id);
+  if(person&&!events.some(x=>x[1]===residentSteps.approved))events.push([person.joined,'Одобрено']);
+  for(const {a,b,at} of data.pairs)if(a===id||b===id)events.push([at,'Метч · '+residentName(data,a===id?b:a)]);
+  return listPairs(events.sort((a,b)=>dateValue(b[0])-dateValue(a[0])).map(([at,t])=>[when(at),t]));
+}
+const residentName=(data,id)=>data.people.find(p=>p.id===id)?.profile.name||id;
+async function residentDetail(id){
+  if(!app.res)await refreshResidents();
+  const data=app.res,row=data?.people.find(p=>p.id===id);
+  if(row)openModal('Визитка и путь участника','<div class="detail">'+residentInfo(row)+residentPath(id,data)+(data.live&&!row.hidden?action('Удалить визитку','res-hide',{value:id}):'')+'</div>');
+}
+function residentsView(){
+  const data=app.res,title=menu.find(x=>x[0]===app.page)[1];
+  const header=head(title,action('Обновить','res-refresh')+(app.page==='residents'?action('CSV','res-export',{value:'csv'})+action('Excel','res-export',{value:'xml'}):''));
+  if(!data)return header+blank('Загружаю данные…');
+  const {people,pairs,queue,history}=data;
+  const btn=id=>action(residentName(data,id),'res-detail',{type:'small',value:id});
+  const top=header+'<p>'+label('Бизнес-резиденты')+' '+label(data.live?'Рабочий режим':'Тест · без публикаций')+'</p>';
+  if(app.page==='pairs')return top+'<h3>Возможная пара без повторов</h3><p>'+ (data.suggestion.map(p=>btn(p.id)).join(' + ')||'Нет доступных пар')+'</p><h3>История · '+pairs.length+'</h3>'+table(['Дата (МСК)','Участник','Участник'],pairs.map(p=>'<tr><td>'+esc(when(p.at))+'</td><td>'+btn(p.a)+'</td><td>'+btn(p.b)+'</td></tr>').join('')||tableEmpty(3,'Пока нет метчей'));
+  if(app.page==='analytics'){
+    const metrics=[['Одобренные анкеты',people.length],['Доступные визитки',people.filter(x=>!x.hidden).length],['Метчи',pairs.length],['Участники с метчами',new Set(pairs.flatMap(p=>[p.a,p.b])).size],['Архив старых заявок',data.archive]];
+    const stats=rows=>table(['Показатель','Всего'],rows.map(([t,n])=>'<tr><td>'+esc(t)+'</td><td>'+n+'</td></tr>').join(''));
+    return top+stats(metrics)+'<h3>Новые анкеты · уникальные люди по этапам</h3>'+stats(['consent','preview','review','approved','rejected'].map(k=>[residentSteps[k],new Set(history.filter(h=>h.action===k).map(h=>h.id)).size]));
+  }
+  return top+'<h3>На проверке · '+queue.length+'</h3>'+queue.map(r=>'<section class="panel" style="padding:18px;margin-bottom:12px">'+label(r.id.startsWith('test:')?'Тест':residentSteps[r.step])+residentInfo(r)+(r.step==='review'?action('Одобрить','res-approve',{value:r.rev})+' '+action('Отклонить','res-reject',{value:r.rev}):'')+'</section>').join('')+
+    '<h3>Резиденты · '+people.length+'</h3>'+table(['Имя','Telegram','Одобрено (МСК)','Визитка'],people.map(r=>'<tr><td>'+btn(r.id)+'</td><td>'+esc(r.profile.username?'@'+r.profile.username:r.id)+'</td><td>'+esc(when(r.joined))+'</td><td>'+label(r.hidden?'Скрыта':'Опубликована',r.hidden?'':'good')+'</td></tr>').join('')||tableEmpty(4,'Пока нет анкет'));
+}
+async function resDecision(key,action){
+  const row=action==='hide'?{id:key}:app.res.queue.find(x=>x.rev===key);
+  if(!row||!confirm(({approve:'Одобрить заявку',reject:'Отклонить заявку',hide:'Удалить визитку'})[action]+' · '+row.id+'?'))return;
+  try{await api('residents','POST',{id:row.id,rev:row.rev,action});if(action==='hide')$('#modal').close();}
+  finally{await refreshResidents();}
+}
+function exportResidents(format){
+  const rows=[['Telegram ID','Имя','Username','О себе','Запрос','Одобрено','Визитка'],...app.res.people.map(({id,profile:p,joined,hidden})=>[id,p.name,p.username,p.about,p.request,joined,hidden?'Скрыта':'Опубликована'])];
+  const xml=format==='xml',clean=v=>String(v??'').replace(/[\x00-\x1f]/g,' ');
+  const body=xml?'<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Резиденты"><Table>'+rows.map(row=>'<Row>'+row.map(v=>'<Cell><Data ss:Type="String">'+esc(clean(v))+'</Data></Cell>').join('')+'</Row>').join('')+'</Table></Worksheet></Workbook>':
+    '\ufeff'+rows.map(row=>row.map(v=>'"'+clean(v).replace(/^\s*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n');
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([body],{type:xml?'application/xml':'text/csv;charset=utf-8'}));
+  link.download='residents.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
 async function navigate(page){
   if(!menu.some(([key])=>key===page))return;
   app.page=page;render();scrollTo(0,0);
+  if(residentPages.includes(page))return refreshResidents();
   await load(page==='events'?'events':'users',page==='dialogs');
   if(page==='dialogs'&&selected())await chooseUser(app.user);
 }
 const actions={
+  'res-refresh':refreshResidents,'res-detail':residentDetail,'res-export':exportResidents,
+  'res-approve':rev=>resDecision(rev,'approve'),'res-reject':rev=>resDecision(rev,'reject'),'res-hide':id=>resDecision(id,'hide'),
   nav:navigate,
   registrations,
   'mark-attendance':markAttendance,

@@ -12,7 +12,7 @@ const dir=join(root,'.wrangler','yadro-release');
 const account='db4d58ea02f7b78479cf98f3a55f0dd4';
 const workersAPI='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
 const endpoint=workersAPI+'scripts/cmo-razbory';
-const owned={'form-followups.mjs':'form-followups.mjs','channel.mjs':'channel.mjs','edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
+const owned={'residents.mjs':'residents.mjs','form-followups.mjs':'form-followups.mjs','channel.mjs':'channel.mjs','edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 
 export async function multipart(bytes){
@@ -106,6 +106,13 @@ export function attachHooks(files){
     files.set('worker.js',Buffer.from(main));
   }
   once(main,watch);once(main,scan);
+  const residents='if(verified&&await residentUpdate(update,env,Object.keys(MOD_CLUBS)))return new Response("OK");';
+  const timer='ctx.waitUntil(residentTick(event,env));';
+  if(!main.includes(residents)){
+    main='import {residentTick,residentUpdate} from "./residents.mjs";\n'+main.replace(watch,watch+'\n    '+residents).replace(publicTimer,publicTimer+timer);
+  }
+  once(main,residents);once(main,timer);
+  files.set('worker.js',Buffer.from(main));
   const formImport='import {formAction,followups,clubQuestion,clubCount,progress as formProgress,stop as stopFollowup} from "./form-followups.mjs";';
   const formHook='if(verified&&await formAction(update,env,MOD_CLUBS,askStep))return new Response("OK");';
   const formTimer='ctx.waitUntil(followups(env,MOD_CLUBS));';

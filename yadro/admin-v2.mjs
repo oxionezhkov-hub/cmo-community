@@ -1,3 +1,4 @@
+import {residentData,decide,live,residentList,candidate} from './residents.mjs';
 import {validRecording, meetingPaths, listUserEvents, listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
 import { browserAdminAuthenticated, browserAdminAuthRoute, browserAdminWriteAllowed } from './admin-login.mjs';
 
@@ -171,7 +172,20 @@ async function usersAPI(request,db,env){
   if(request.method==='GET'){
     const {results}=await db.prepare('SELECT '+columns+", (SELECT MAX(ts) FROM crm_dialog WHERE id=crm_people.id AND direction IN ('bot','admin','user')) AS dialog_at, (SELECT subscribed FROM channel_membership WHERE user_id=crm_people.id) AS subscribed, (SELECT checked_at FROM channel_membership WHERE user_id=crm_people.id) AS checked_at FROM crm_people ORDER BY last_active DESC,id").all();
     const stats=await env.KV?.get('channel:stats','json').catch(()=>null);
-    return json({users:results.map(publicPerson),channelTotal:stats?.total??null});
+    const users=results.map(publicPerson);
+    if(await db.prepare("SELECT 1 FROM sqlite_master WHERE name='resident_profiles'").first()){
+      const index=new Map(users.map(u=>[u.id,u]));
+      for(const row of await residentList(db)){
+        const p=row.profile;
+        let user=index.get(row.id);
+        if(!user){
+          user={id:row.id,name:p.name,username:p.username||'',bio:'',stage:2,form_done:1,blocked:null,answers:{},last_active:row.joined,residentOnly:true};
+          users.push(user);
+        }
+        user.resident=row;
+      }
+    }
+    return json({users,channelTotal:stats?.total??null});
   }
   if(request.method!=='POST')fail(405,'Метод не поддерживается.');
   const body=await bodyJSON(request,2048), id=personID(body.id);
@@ -365,6 +379,22 @@ export async function adminPage(request,env,html) {
     const db=env.YADRO_REVIEW_DB;
     if(!db)fail(503,'Хранилище CRM недоступно.');
     switch(url.pathname.slice(API.length)){
+      case 'residents':{
+        if(request.method==='GET'){
+          const data=await residentData(env);
+          return json({...data,suggestion:candidate(data.people,data.pairs)});
+        }
+        if(request.method!=='POST')fail(405,'Метод не поддерживается.');
+        const input=await bodyJSON(request,1024);
+        if(input.action==='hide'&&live(env)&&USER_ID.test(input.id)){
+          const row=await db.prepare('SELECT card FROM resident_profiles WHERE id=? AND hidden=0').bind(input.id).first();
+          if(!row?.card||!await env.RESIDENT_ENGINE.remove(input.id,row.card))fail(409,'Не удалось удалить визитку.');
+          await db.prepare('UPDATE resident_profiles SET hidden=1 WHERE id=?').bind(input.id).run();
+          return json({ok:true});
+        }
+        if(!await decide(env,input))fail(409,'Заявка изменилась или действие недоступно. Обнови список.');
+        return json({ok:true});
+      }
       case 'registrations':return await registrationsAPI(request,env,url);
       case 'events':return await eventsAPI(request,db);
       case 'funnel':{
