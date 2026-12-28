@@ -1,0 +1,21 @@
+-- No staging imports into the mailing lists. Join to CRM by immutable Telegram ID.
+CREATE TABLE IF NOT EXISTS resident_profiles(
+ id TEXT PRIMARY KEY, profile TEXT NOT NULL, joined TEXT NOT NULL, card TEXT,
+ hidden INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'ega'
+);
+CREATE TABLE IF NOT EXISTS resident_pairs(
+ a TEXT NOT NULL,b TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(a,b)
+);
+CREATE TABLE IF NOT EXISTS resident_archive(
+ id TEXT PRIMARY KEY, created TEXT, kind TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resident_drafts(
+ id TEXT PRIMARY KEY, origin TEXT NOT NULL, step TEXT NOT NULL, profile TEXT NOT NULL,
+ rev TEXT NOT NULL, updated INTEGER NOT NULL, reminded INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS resident_log(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, action TEXT NOT NULL, at INTEGER NOT NULL, origin TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS resident_jobs(
+ key TEXT PRIMARY KEY, status TEXT NOT NULL, detail TEXT NOT NULL DEFAULT ''
+);
