@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFile} from 'node:fs/promises';
 import {build} from 'esbuild';
 import {fileURLToPath} from 'node:url';
-const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('./board.mjs',import.meta.url))],bundle:true,format:'esm',platform:'browser',write:false,loader:{'.html':'text'}});
+const {outputFiles}=await build({entryPoints:[fileURLToPath(new URL('./board.mjs',import.meta.url))],bundle:true,format:'esm',platform:'browser',external:['./resident-service.mjs'],write:false,loader:{'.html':'text'}});
 const {boardPage}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 test('shared event board excludes access links, connects all cards and keeps concurrent edits isolated',async()=>{
  const db=new DatabaseSync(':memory:');

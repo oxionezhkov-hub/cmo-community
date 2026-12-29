@@ -1,4 +1,4 @@
-import {residentData,decide,live,residentList,candidate} from './residents.mjs';
+import {connectResident,residentData,decide,live,residentList,candidate} from './residents.mjs';
 import {validRecording, meetingPaths, listUserEvents, listPublicRegistrants, setPublicAttendance} from './public-events.mjs';
 import { browserAdminAuthenticated, browserAdminAuthRoute, browserAdminWriteAllowed } from './admin-login.mjs';
 
@@ -380,6 +380,7 @@ export async function adminPage(request,env,html) {
     if(!db)fail(503,'Хранилище CRM недоступно.');
     switch(url.pathname.slice(API.length)){
       case 'residents':{
+        env=await connectResident(env);
         if(request.method==='GET'){
           const data=await residentData(env);
           return json({...data,suggestion:candidate(data.people,data.pairs)});

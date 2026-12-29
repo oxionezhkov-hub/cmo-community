@@ -5,7 +5,10 @@ const fields=['name','about','request'];
 const questions=['Как тебя зовут? Напиши имя и фамилию.','Чем занимаешься? Расскажи о проекте и своей роли.','Какую задачу хочешь решить и чем можешь помочь другим резидентам?'];
 const text=x=>String(x||'').trim();
 const uid=/^[1-9]\d{0,15}$/;
-export const live=e=>e.RESIDENT_MODE==='live' && !!e.RESIDENT_ENGINE;
+export const live=e=>!!e.RESIDENT_SERVICE||(e.RESIDENT_MODE==='live'&&!!e.RESIDENT_ENGINE);
+export async function connectResident(e){
+ return e.RESIDENT_SERVICE?(await import('./resident-service.mjs')).connect(e):e;
+}
 const revision=()=>crypto.randomUUID().slice(0,12);
 const log=(e,id,action,origin)=>q(e,'INSERT INTO resident_log(id,action,at,origin) VALUES(?,?,?,?)',id,action,Date.now(),origin).run();
 const draft=(e,id)=>q(e,'SELECT * FROM resident_drafts WHERE id=?',id).first();
@@ -64,8 +67,8 @@ export async function residentUpdate(u,e,clubs=[],origin='cmo'){
  const m=u.message,c=u.callback_query,from=m?.from||c?.from,chat=m?.chat||c?.message?.chat;
  const raw=String(from?.id||''),line=text(m?.text);
  const group=u.chat_join_request?.chat||u.chat_member?.chat||chat;
- if(live(e)&&origin==='cmo'&&String(group?.id)===e.RESIDENT_CHAT_ID){
-  await e.RESIDENT_ENGINE.group(u);return true;
+ if(live(e)&&origin==='cmo'&&!c&&['group','supergroup'].includes(group?.type)){
+  return (await connectResident(e)).RESIDENT_ENGINE.group(u);
  }
  if(!uid.test(raw)||chat?.type!=='private'||String(chat.id)!==raw||from.is_bot)return false;
  const test=origin==='cmo'&&raw===String(e.ADMIN_ID)&&!live(e);
@@ -73,6 +76,10 @@ export async function residentUpdate(u,e,clubs=[],origin='cmo'){
  const start=test?/^\/start(?:@\w+)? residents_test$|^\/residents_test$/.test(line):
   origin==='ega'?/^\/start(?:@\w+)?(?: |$)/.test(line):/^\/start(?:@\w+)? residents$/.test(line);
  const id=test?'test:'+raw:raw;
+ if(e.RESIDENT_SERVICE){
+  if(!start&&!c&&line!=='/residents_reviews'&&!m?.reply_to_message?.text?.includes('Бизнес-резиденты · Вопрос '))return false;
+  e=await connectResident(e);
+ }
  if(test&&!start&&!c&&!m?.reply_to_message?.text?.startsWith('🧪 Тест · Бизнес-резиденты'))return false;
  if(live(e)&&origin==='cmo'&&(line==='/residents_reviews'||c?.data?.startsWith('resmod:'))){
   if(raw!==String(e.ADMIN_ID)&&!await e.RESIDENT_ENGINE.moderator(raw))return true;
@@ -103,7 +110,7 @@ export async function residentUpdate(u,e,clubs=[],origin='cmo'){
  }
  if(!test){
   const approved=await profile(e,id);
-  if(approved){await send(e,raw,'Твоя анкета уже одобрена ✅ Повторно заполнять её не нужно.',e.RESIDENT_INVITE?[[{text:'Войти в группу',url:e.RESIDENT_INVITE}]]:[]);return true;}
+  if(approved){const invite=e.RESIDENT_INVITE||await e.RESIDENT_ENGINE.invite?.();await send(e,raw,'Твоя анкета уже одобрена ✅ Повторно заполнять её не нужно.',invite?[[{text:'Войти в группу',url:invite}]]:[]);return true;}
   if(old&&old.origin!==origin){await send(e,raw,'Анкета уже открыта. Продолжи в @'+(old.origin==='ega'?'ega_business_bot':'cmo_razbory_bot'));return true;}
  }
  let p=JSON.parse(old?.profile||'{}'),step=old?.step;
@@ -191,7 +198,18 @@ export async function decide(e,{id,rev,action}){
 }
 export async function residentTick(event,e){
  if(!live(e))return;
+ e=await connectResident(e);
  const now=event.scheduledTime;
+ if(e.RESIDENT_ENGINE.activate){
+  const route=await db(e).prepare("SELECT status FROM resident_jobs WHERE key='routing'").first();
+  if(!route||route.status==='fallback'&&new Date(now).getUTCMinutes()%5===0){
+   try{await e.RESIDENT_ENGINE.activate();}
+   catch(err){
+    await q(e,"INSERT OR REPLACE INTO resident_jobs(key,status,detail) VALUES('activation','failed',?)",String(err.message).replace(/bot\d+:[\w-]+/g,'[hidden]').slice(0,160)).run();
+    if(!route)return;
+   }
+  }
+ }
  const day=new Date(now).toISOString();
  if(day.slice(11,16)==='09:00'){
   const claim=await q(e,"INSERT OR IGNORE INTO resident_jobs(key,status) VALUES(?,'running')",'pair:'+day.slice(0,10)).run();

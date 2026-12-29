@@ -12,7 +12,7 @@ const dir=join(root,'.wrangler','yadro-release');
 const account='db4d58ea02f7b78479cf98f3a55f0dd4';
 const workersAPI='https://api.cloudflare.com/client/v4/accounts/'+account+'/workers/';
 const endpoint=workersAPI+'scripts/cmo-razbory';
-const owned={'residents.mjs':'residents.mjs','form-followups.mjs':'form-followups.mjs','channel.mjs':'channel.mjs','edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
+const owned={'resident-service.mjs':'resident-service.mjs','residents.mjs':'residents.mjs','form-followups.mjs':'form-followups.mjs','channel.mjs':'channel.mjs','edtech-notice-test.mjs':'edtech-notice-test.mjs','public-events.mjs':'public-events.mjs','admin-v2.html':'admin-v2.html','admin-v2.mjs':'admin-v2.mjs','admin-login.mjs':'admin-login.mjs','crm-history.mjs':'crm-history.mjs','owner-reminders.mjs':'owner-preview/reminders.js'};
 const sha=value=>createHash('sha256').update(value).digest('hex');
 
 export async function multipart(bytes){
@@ -173,12 +173,13 @@ async function checkBindings(){
   };
   for(const b of result.bindings){
     if(['secret_text','plain_text'].includes(b.type))continue;
+    if(b.name==='RESIDENT_SERVICE'&&b.type==='service'&&b.service==='ega-business-bot'&&b.entrypoint==='ResidentEngine')continue;
     const def=expected[b.name];
     if(!def||def[0]!==b.type||(def[1]&&b[def[1]]!==def[2]))throw Error('Binding drift: '+b.name+'. Update wrangler.toml before release.');
     delete expected[b.name];
   }
   if(Object.keys(expected).length)throw Error('A required production binding is missing.');
-  if(result.compatibility_date!=='2024-01-01'||result.compatibility_flags?.length)throw Error('Compatibility settings changed; reconcile wrangler.toml.');
+  if(result.compatibility_date!=='2024-01-01'||result.compatibility_flags?.some(f=>f!=='rpc'))throw Error('Compatibility settings changed; reconcile wrangler.toml.');
   const {result:schedules}=await (await cf('/schedules')).json();
   const actual=schedules.schedules.map(s=>s.cron).sort();
   if(JSON.stringify(actual)!==JSON.stringify(['* * * * *','*/5 * * * *','0 9 * * 1,5'].sort()))throw Error('Cron schedules changed; reconcile wrangler.toml.');
@@ -210,7 +211,7 @@ export async function prepare(snapshotFile,output){
   files.set('edtech-event.mjs',Buffer.from(edtech.outputFiles[0].contents));
   const reminders=await build({entryPoints:[join(source,'public-reminders.mjs')],bundle:true,format:'esm',platform:'browser',write:false});
   files.set('public-reminders.mjs',Buffer.from(reminders.outputFiles[0].contents));
-  const owner=await build({absWorkingDir:join(source,'owner-preview'),entryPoints:['test.js'],bundle:true,format:'esm',platform:'browser',write:false,
+  const owner=await build({absWorkingDir:join(source,'owner-preview'),entryPoints:['test.js'],external:['./resident-service.mjs'],bundle:true,format:'esm',platform:'browser',write:false,
     plugins:[{name:'shared-crm-history',setup(builder){builder.onResolve({filter:/^\.\.?\/form-followups\.mjs$/},()=>({path:'./form-followups.mjs',external:true}));builder.onResolve({filter:/^\.\.\/crm-history\.mjs$/},()=>({path:'./crm-history.mjs',external:true}));}}]});
   files.set('yadro-owner.mjs',Buffer.from(owner.outputFiles[0].contents));
   if(version&&await currentVersion()!==version)throw Error('Production changed while assembling. Repeat the build against the current version.');
