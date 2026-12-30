@@ -65,3 +65,27 @@ test('matches exclude hidden and historical pairs, schedule claimed once',async 
  for(let i=0;i<2;i++)await residentTick({scheduledTime:Date.parse('2026-12-29T09:00:00Z')},env);
  assert.equal(count,1);assert.equal((await residentData(env)).pairs.length,1);
 });
+test('live resident form accepts plain text and yields to other conversations',async t=>{
+ const {env,act,row,sent}=setup(t);
+ env.RESIDENT_MODE='live';env.RESIDENT_ENGINE={};
+ const say=(text,reply)=>residentUpdate({message:{chat:{type:'private',id:100},from:{id:100},text,
+  ...(reply?{reply_to_message:{from:{is_bot:true},text:reply}}:{})}},env);
+ assert.equal(await say('Вопрос'),false);
+ await act('/start residents');await act('!continue');
+ const first=sent.at(-1).text;
+ assert.doesNotMatch(first,/«Ответить»/);
+ assert.equal(await say('Мария Петрова'),true);
+ assert.equal(row().step,'about');
+ assert.equal(await say('Дубль',first),true);
+ assert.equal(await say('Вопрос','Другая тема'),false);
+ assert.equal(row().step,'about');
+ assert.equal(await say('/start events'),false);
+ assert.equal(await say('Другой ответ'),false);
+ await act('/start residents');await act('!continue');
+ assert.equal(row().step,'about');
+ assert.equal(await say('Делаю сервис'),true);
+ assert.equal(await say('Ищу клиентов'),true);
+ assert.equal(row().step,'preview');
+ assert.equal(JSON.parse(row().profile).name,'Мария Петрова');
+ assert.equal(await say('Вопрос'),false);
+});
