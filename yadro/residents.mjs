@@ -46,7 +46,7 @@ async function render(e,id,row){
  const btn=(name,a)=>button(name,a,row.rev);
  const say=(t,rows)=>send(e,id,prefix+t,rows);
  const idx=fields.indexOf(row.step);
- if(idx>=0)return say('Бизнес-резиденты · Вопрос '+(idx+1)+' из 3\n\n'+questions[idx]+((test||row.origin==='cmo')?'\n\nОтветь на это сообщение через «Ответить».':''),[btn('Отменить','cancel')]);
+ if(idx>=0)return say('Бизнес-резиденты · Вопрос '+(idx+1)+' из 3\n\n'+questions[idx]+(test?'\n\nОтветь на это сообщение через «Ответить».':''),[btn('Отменить','cancel')]);
  if(row.step==='preview')return say('Твоя визитка\n\n'+show(p)+'\n\nОтправить на проверку? После одобрения опубликуем визитку и контакт в группе.',[btn('Согласен, отправить','submit'),btn('Заполнить заново','edit'),btn('Отменить','cancel')]);
  if(row.step==='review')return say(test?'Анкета в тестовой очереди. Выбери решение администратора.':'Анкета на проверке. Сообщу о решении здесь.',test?[btn('Одобрить','approve'),btn('Отклонить','reject')]:[]);
  if(row.step==='approved')return say('Доступ одобрен ✅\n\n'+show(p)+(test?'\n\nЭто предпросмотр. В группе ничего не опубликовано.':''),test?[btn('Другой сценарий','menu')]:[]);
@@ -76,10 +76,14 @@ export async function residentUpdate(u,e,clubs=[],origin='cmo'){
  const start=test?/^\/start(?:@\w+)? residents_test$|^\/residents_test$/.test(line):
   origin==='ega'?/^\/start(?:@\w+)?(?: |$)/.test(line):/^\/start(?:@\w+)? residents$/.test(line);
  const id=test?'test:'+raw:raw;
- if(e.RESIDENT_SERVICE){
-  if(!start&&!c&&line!=='/residents_reviews'&&!m?.reply_to_message?.text?.includes('Бизнес-резиденты · Вопрос '))return false;
-  e=await connectResident(e);
+ // A plain private message belongs to the active resident form until a flow switch.
+ if(!test&&origin==='cmo'&&!start&&(line.startsWith('/')||c&&!c.data?.startsWith('res:')&&!c.data?.startsWith('sub:check:'))){
+  const active=await draft(e,id);
+  if(active?.origin===origin&&fields.includes(active.step))
+   await updateDraft(e,id,origin,'consent',JSON.parse(active.profile),active);
  }
+ if(e.RESIDENT_SERVICE&&(start||c?.data?.startsWith('res:')||c?.data?.startsWith('resmod:')||line==='/residents_reviews'))
+  e=await connectResident(e);
  if(test&&!start&&!c&&!m?.reply_to_message?.text?.startsWith('🧪 Тест · Бизнес-резиденты'))return false;
  if(live(e)&&origin==='cmo'&&(line==='/residents_reviews'||c?.data?.startsWith('resmod:'))){
   if(raw!==String(e.ADMIN_ID)&&!await e.RESIDENT_ENGINE.moderator(raw))return true;
@@ -98,10 +102,10 @@ export async function residentUpdate(u,e,clubs=[],origin='cmo'){
  }
  if(c&&!c.data?.startsWith('res:'))return false;
  if(!start&&!c&&(!line||line.startsWith('/')||test&&!m.reply_to_message?.from?.is_bot))return false;
- if(!start&&!c&&origin==='cmo'&&(!m.reply_to_message?.from?.is_bot||!m.reply_to_message.text?.includes('Бизнес-резиденты · Вопрос ')))return false;
+ if(!start&&!c&&origin==='cmo'&&m.reply_to_message&&(!m.reply_to_message?.from?.is_bot||!m.reply_to_message.text?.includes('Бизнес-резиденты · Вопрос ')))return false;
  const old=await draft(e,id);
  if(!start&&!c&&(!old||old.origin!==origin||!fields.includes(old.step)))return false;
- if(!start&&!c&&origin==='cmo'&&!m.reply_to_message.text.includes('Вопрос '+(fields.indexOf(old.step)+1)+' из 3')){await render(e,raw,old);return true;}
+ if(!start&&!c&&origin==='cmo'&&m.reply_to_message&&!m.reply_to_message.text.includes('Вопрос '+(fields.indexOf(old.step)+1)+' из 3')){await render(e,raw,old);return true;}
  const [,a,rev]=String(c?.data||'').split(':');
  if(c){
   const stale=!old||old.rev!==rev||old.origin!==origin;
@@ -109,6 +113,7 @@ export async function residentUpdate(u,e,clubs=[],origin='cmo'){
   if(stale)return true;
  }
  if(!test){
+  if(!start&&!c&&e.RESIDENT_SERVICE)e=await connectResident(e);
   const approved=await profile(e,id);
   if(approved){const invite=e.RESIDENT_INVITE||await e.RESIDENT_ENGINE.invite?.();await send(e,raw,'Твоя анкета уже одобрена ✅ Повторно заполнять её не нужно.',invite?[[{text:'Войти в группу',url:invite}]]:[]);return true;}
   if(old&&old.origin!==origin){await send(e,raw,'Анкета уже открыта. Продолжи в @'+(old.origin==='ega'?'ega_business_bot':'cmo_razbory_bot'));return true;}
