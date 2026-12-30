@@ -1,3 +1,4 @@
+import {pauseCloud} from './cloud-pause.mjs';
 // The standalone CMO Worker includes production modules maintained outside this checkout.
 // Assemble only from its deployed multipart artifact; never publish the historical worker.js alone.
 import {createHash} from 'node:crypto';
@@ -182,7 +183,7 @@ async function checkBindings(){
   if(result.compatibility_date!=='2024-01-01'||result.compatibility_flags?.some(f=>f!=='rpc'))throw Error('Compatibility settings changed; reconcile wrangler.toml.');
   const {result:schedules}=await (await cf('/schedules')).json();
   const actual=schedules.schedules.map(s=>s.cron).sort();
-  if(JSON.stringify(actual)!==JSON.stringify(['* * * * *','*/5 * * * *','0 9 * * 1,5'].sort()))throw Error('Cron schedules changed; reconcile wrangler.toml.');
+  if(actual.length)throw Error('Cron schedules changed; reconcile wrangler.toml.');
 }
 export async function prepare(snapshotFile,output){
   await checkLegacyTree();
@@ -193,6 +194,7 @@ export async function prepare(snapshotFile,output){
     ?await multipart(await readFile(snapshotFile))
     :versionModules((await (await cf('/versions/'+version+'?include=modules',workersAPI+'workers/cmo-razbory')).json()).result,version);
   attachHooks(files);
+  if(!snapshotFile||files.get('worker.js').toString().includes('async scheduled(event, env, ctx) {'))pauseCloud(files);
   for(const [name,file] of Object.entries(owned))files.set(name,await readFile(join(source,file)));
   const renderer='function image(value,fallback,type){';
   const admin=files.get('admin-v2.html').toString('utf8');
